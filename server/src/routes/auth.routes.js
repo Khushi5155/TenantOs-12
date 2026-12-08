@@ -1,11 +1,19 @@
 const express = require("express");
 
 const { tenantResolver } = require("../middleware/tenantResolver");
-const { login } = require("../controllers/auth.controller");
+const authMiddleware = require("../middleware/authMiddleware");
+
+const {
+    login,
+    getCurrentUser
+} = require("../controllers/auth.controller");
 
 const router = express.Router();
 
-// Resolve tenant before authentication.
+// Public login route.
 router.post("/login", tenantResolver, login);
+
+// Protected route.
+router.get("/me", tenantResolver, authMiddleware, getCurrentUser);
 
 module.exports = router;

@@ -93,5 +93,18 @@ const login = async (req, res, next) => {
         next(error);
     }
 };
+const getCurrentUser = (req, res) => {
+    return res.status(200).json({
+        success: true,
+        message: "Authenticated user",
+        data: {
+            user: {
+                id: req.user.userId,
+                tenantId: req.user.tenantId,
+                role: req.user.role
+            }
+        }
+    });
+};
 
-module.exports = { login };
+module.exports = { login, getCurrentUser };
