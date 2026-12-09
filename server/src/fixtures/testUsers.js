@@ -61,14 +61,21 @@ async function createTestUserStore() {
     return {
         findUser: async (tenantId, email) => {
 
-            if (!tenantId || !email) {
+            if (typeof tenantId !== "string" || typeof email !== "string") {
+                return null;
+            }
+
+            const normalizedTenantId = tenantId.trim();
+            const normalizedEmail = email.trim().toLowerCase();
+
+            if (!normalizedTenantId || !normalizedEmail) {
                 return null;
             }
 
             return users.find(
                 user =>
-                    user.tenantId === tenantId &&
-                    user.email === email.trim().toLowerCase()
+                    user.tenantId === normalizedTenantId &&
+                    user.email === normalizedEmail
             ) || null;
         }
     };

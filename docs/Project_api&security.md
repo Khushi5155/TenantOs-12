@@ -1337,4 +1337,93 @@ The specification provides a foundation for implementing secure REST APIs and va
 
 **Document Owner:** TenantOS Development Team  
 **Document Version:** 1.0  
-**Status:** Initial Draft
+**Status:** Initial Draft (Updated with Week 1 Implementation Notes)
+
+---
+
+# 16. Week 1 Implementation Status & Contract Notes
+
+This section documents the actual Week 1 backend implementation versus the full 4-week target specification above.
+
+## 16.1 Implemented Week 1 Endpoints
+
+| Endpoint | Auth | Request Header / Host | Status |
+|---|---|---|---|
+| `GET /api/health` | Public | None | Implemented & Tested |
+| `GET /api/tenant/resolve` | Public | `X-Tenant-Host` (local dev/`header` mode) or `Host` (`request`/production mode) | Implemented & Tested |
+
+### Actual `GET /api/health` Response (200)
+
+```json
+{
+  "success": true,
+  "message": "TenantOS backend is running"
+}
+```
+
+### Actual `GET /api/tenant/resolve` Response (200)
+
+```json
+{
+  "success": true,
+  "message": "Tenant resolved successfully",
+  "data": {
+    "tenantId": "tenant_acme",
+    "companyName": "Acme Corporation",
+    "subdomain": "acme",
+    "status": "active",
+    "branding": {
+      "logo": null,
+      "primaryColor": "#2563EB",
+      "secondaryColor": "#F8FAFC"
+    }
+  }
+}
+```
+
+> **Note:** In Week 1, `branding` is returned directly inside `data` alongside `tenantId`, `companyName`, `subdomain`, and `status`, matching the React `TenantContext` consumer. Internal fields (`_id`, `databaseName`, credentials) are excluded.
+
+### Actual Week 1 Error Response Format
+
+All Week 1 error responses (`errorHandler.js`) return:
+
+```json
+{
+  "success": false,
+  "message": "Human-readable safe error message"
+}
+```
+
+| Scenario | HTTP Status | Message |
+|---|---|---|
+| Invalid/missing/nested/root hostname | 400 | `Invalid tenant hostname` |
+| Malformed JSON body | 400 | `Invalid JSON payload` |
+| Inactive tenant | 403 | `This organization is currently unavailable` |
+| Disallowed CORS origin | 403 | `Origin not allowed by CORS` |
+| Unknown tenant | 404 | `Tenant not found` |
+| Unknown route | 404 | `Route not found` |
+| Database / unexpected server error | 500 | `Internal server error` |
+
+## 16.2 Tenant Hostname Rules & Production Security
+
+- **Local Development (`NODE_ENV` !== `production`)**: `TENANT_HOST_SOURCE` defaults to `header` (`X-Tenant-Host`) so `http://<subdomain>.localhost:5173` can call `http://localhost:5000`. Base domains include `TENANT_BASE_DOMAIN` / `TENANT_BASE_DOMAINS`, `tenantos.com`, and `localhost`.
+- **Production (`NODE_ENV=production`)**: `TENANT_HOST_SOURCE` defaults to `request` (`req.hostname`). `TENANT_HOST_SOURCE=header` is rejected at startup, `X-Tenant-Host` is ignored, and `localhost` is excluded from automatic base domains.
+- **Validation Rules**: Hostname is trimmed, lowercased, and stripped of a trailing dot; URLs, ports, paths, whitespace, root domains (`localhost`, `tenantos.com`), nested subdomains (`a.b.localhost`), and invalid labels are rejected with HTTP 400.
+
+## 16.3 CORS Behavior
+
+- Configured allowlist via `CLIENT_ORIGIN` (comma-separated origins; `"*"` wildcard is ignored because `credentials: true` is enabled).
+- Allowed headers: `Content-Type`, `Authorization`, `X-Tenant-Host`.
+- Allowed methods: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`.
+- In non-production (`NODE_ENV !== "production"`), any valid single-label `http://<subdomain>.localhost:5173` origin is also permitted.
+- Disallowed origins receive HTTP 403 without `Access-Control-Allow-Origin`.
+
+## 16.4 Environment Variables (Placeholders)
+
+- `PORT`, `NODE_ENV`, `MASTER_DATABASE_URI`, `CLIENT_ORIGIN`, `TENANT_BASE_DOMAIN`, `TENANT_BASE_DOMAINS`, `TENANT_HOST_SOURCE`, `JWT_ACCESS_SECRET`, `JWT_ACCESS_EXPIRES_IN`, `TEST_USER_PASSWORD`.
+
+## 16.5 Week 1 vs Week 2 Scope Boundary
+
+- **Implemented & Tested (Offline Suite)**: Express setup, env validation, `Tenant` schema validation, `tenantResolver`, `/api/health`, `/api/tenant/resolve`, CORS, error handler + URI redaction, `password.js` & `token.js` (`issuer: "tenantos"`), Week 1 test user fixtures.
+- **Not Yet Tested in Current Offline Run**: Live MongoDB Atlas scripts (`test:tenants`, `test:validation`, `test:updates`) and live browser-to-Atlas integration (require `.env` with `MASTER_DATABASE_URI`).
+- **Deferred to Week 2**: Persistent tenant `User` models, dynamic tenant DB connections & Mongoose pooling, `/api/auth/login` & `/api/auth/me`, `/api/tenant/branding` standalone endpoint, RBAC middleware, and Stripe metered billing.

@@ -7,7 +7,9 @@ const generateAccessToken = (user) => {
         throw new Error("JWT_ACCESS_SECRET is not configured");
     }
 
-    if (!user || !user.id || !user.tenantId) {
+    const userId = user?.id || user?._id;
+
+    if (!user || !userId || !user.tenantId) {
         throw new Error("User ID and tenant ID are required");
     }
 
@@ -18,7 +20,7 @@ const generateAccessToken = (user) => {
         },
         env.JWT_ACCESS_SECRET,
         {
-            subject: String(user.id),
+            subject: String(userId),
             expiresIn: env.JWT_ACCESS_EXPIRES_IN,
             issuer: "tenantos",
             algorithm: "HS256"
