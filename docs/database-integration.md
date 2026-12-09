@@ -20,65 +20,101 @@ Main components:
 
 ## Backend Integration
 
-1. Establish the master database connection.
-2. Extract tenant information from the request.
-3. Query the Tenant model using the subdomain.
-4. Verify that the tenant exists.
-5. Verify that the tenant status is active.
-6. Attach trusted tenant information to the request.
-7. Continue to the appropriate controller.
+1. Validate environment configuration (`server/src/config/env.js`).
+2. Establish the master database connection (`tenantos_master`) before starting the HTTP server.
+3. Extract and normalize the tenant hostname (`X-Tenant-Host` in local dev/`header` mode; `req.hostname` in `request`/production mode).
+4. Validate single-level subdomain format against configured base domains (`TENANT_BASE_DOMAINS`).
+5. Query the `Tenant` model using `findTenantBySubdomain(subdomain)`.
+6. Verify that the tenant exists (otherwise HTTP 404) and `status === "active"` (otherwise HTTP 403).
+7. Attach trusted tenant information to `req.tenant` and return only public fields (`tenantId`, `companyName`, `subdomain`, `status`, `branding`).
+
+## Current Week 1 Endpoints
+
+- `GET /api/health` — Public health check (`{ success: true, message }`)
+- `GET /api/tenant/resolve` — Resolves tenant from `X-Tenant-Host` (local dev) or `Host` (`TENANT_HOST_SOURCE=request` / production)
+
+## Environment Variables (Placeholders Only)
+
+- `PORT` (default `5000`)
+- `NODE_ENV` (`development` | `test` | `production`)
+- `MASTER_DATABASE_URI` (MongoDB Atlas URI — never committed)
+- `CLIENT_ORIGIN` (comma-separated allowed origins, e.g. `http://localhost:5173`)
+- `TENANT_BASE_DOMAIN` / `TENANT_BASE_DOMAINS` (default `tenantos.com`; `localhost` is also allowed in non-production)
+- `TENANT_HOST_SOURCE` (`header` in local dev, defaults to `request` in production; `header` is rejected in production)
+- `JWT_ACCESS_SECRET`, `JWT_ACCESS_EXPIRES_IN` (required in production)
+- `TEST_USER_PASSWORD` (test mode only, for `test:auth-fixtures`)
 
 ## Tenant Lookup Example
 
+```javascript
 Tenant.findOne({
-  subdomain: "acme",
-  status: "active"
-});
+  subdomain: "acme"
+})
+  .select("_id tenantId companyName subdomain databaseName status branding createdAt updatedAt")
+  .lean();
+```
+
+(`tenantResolver` subsequently verifies `tenant.status === "active"` and returns 403 if inactive.)
 
 ## Frontend Integration
 
-The frontend communicates with the backend
-tenant resolution API.
+The frontend (`client/src/services/tenantService.js` and `client/src/context/TenantContext.jsx`) communicates with `GET /api/tenant/resolve` using the `X-Tenant-Host` header in local development (`acme.localhost`, `globex.localhost`).
 
 The frontend must not directly connect to MongoDB.
 
-Public tenant information may include:
+Public tenant information returned by `GET /api/tenant/resolve`:
 
-- Company name
-- Subdomain
-- Branding configuration
+- `tenantId`
+- `companyName`
+- `subdomain`
+- `status`
+- `branding` (`logo`, `primaryColor`, `secondaryColor`)
 
-Database credentials and internal database names
-must not be exposed to the frontend.
+Database credentials and internal `databaseName` values are never exposed to the frontend.
 
 ## Authentication Integration
 
-Week 1 authentication testing uses controlled
-tenant-specific user fixtures where required.
+Week 1 authentication testing uses controlled in-memory tenant-specific user fixtures (`server/src/fixtures/testUsers.js`) alongside `server/src/utils/password.js` and `server/src/utils/token.js`.
 
-User lookup must include the resolved tenant ID
-and normalized email address.
+User lookup requires the resolved `tenantId` and normalized email address.
 
-Full tenant-specific database connections are
-planned for Week 2.
+Full tenant-specific database connections, persistent `User` models, and `/api/auth/login` endpoints are deferred to Week 2.
 
 ## Error Handling
 
-The backend must handle:
+Centralized error handling (`notFound.js`, `errorHandler.js`) returns `{ success: false, message }` without stack traces or credentials:
 
-- Unknown tenants
-- Inactive tenants
-- Database connection failures
-- Invalid tenant identifiers
-- Invalid credentials
+- Invalid/missing/nested/root hostnames → HTTP 400
+- Unknown routes or unknown tenants → HTTP 404
+- Inactive tenants or disallowed CORS origins → HTTP 403
+- Database or unexpected server errors → HTTP 500 (credentials redacted in logs)
+
+## Test Commands (`server/`)
+
+- `npm test` — Offline Week 1 backend verification suite (model validation, hostname rules, API responses, error handling, CORS, production hardening)
+- `npm run test:connection` — Database connection failure handling
+- `npm run test:auth-fixtures` — Week 1 auth fixtures, bcrypt utilities, and JWT utilities (requires `TEST_USER_PASSWORD`)
+- `npm run test:tenants` / `test:tenants-db` / `test:validation` / `test:updates` — Live MongoDB Atlas scripts (require `MASTER_DATABASE_URI`)
 
 ## Integration Status
 
-- Master database: Completed
-- Tenant model: Completed
-- Seed data: Completed
-- Database validation: Completed
-- Authentication fixtures: Prepared
-- Backend API integration: Pending verification
-- Frontend integration: Pending verification
-- Authentication integration: Pending verification
+### Implemented
+- Master database connection (`database.js`) and `Tenant` model (`Tenant.js`)
+- Tenant lookup service (`tenant.service.js`) and seed script (`seedTenants.js`)
+- Tenant resolution middleware (`tenantResolver.js`) and `/api/tenant/resolve` + `/api/health`
+- CORS origin validation (configured allowlist + valid `*.localhost:5173` in non-production) and `X-Tenant-Host` header support
+- Centralized error handling with credential log redaction
+- Week 1 auth fixtures and password/JWT utilities
+
+### Tested (Verified in Current Environment)
+- Offline backend suite (`npm test`): 14/14 passing
+- Connection failure handling (`npm run test:connection`): passing
+- Auth fixtures & utilities (`npm run test:auth-fixtures`): 11/11 checks passing
+
+### Not Yet Tested in Current Environment
+- Live MongoDB Atlas scripts (`test:tenants`, `test:tenants-db`, `test:validation`, `test:updates`) and live end-to-end browser-to-Atlas run (require `MASTER_DATABASE_URI` in `.env`)
+
+### Deferred to Week 2
+- Persistent tenant-specific `User` models and tenant DB provisioning
+- Dynamic tenant Mongoose connection pooling (`tenantConnection.js`)
+- Full login/auth API routes (`/api/auth/login`, `/api/auth/me`) and RBAC enforcement
