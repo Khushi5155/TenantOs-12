@@ -1,6 +1,8 @@
 
 const Tenant = require("../models/Tenant");
 
+const SUBDOMAIN_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
 /**
  * Find a tenant using its subdomain.
  *
@@ -18,6 +20,13 @@ const findTenantBySubdomain = async (subdomain) => {
     const normalizedSubdomain = subdomain
         .trim()
         .toLowerCase();
+
+    if (
+        normalizedSubdomain.length > 63 ||
+        !SUBDOMAIN_PATTERN.test(normalizedSubdomain)
+    ) {
+        return null;
+    }
 
     const tenant = await Tenant.findOne({
         subdomain: normalizedSubdomain
