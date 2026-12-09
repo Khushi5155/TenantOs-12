@@ -12,6 +12,7 @@ require("./models/Tenant");
 const apiRoutes = require("./routes");
 const notFound = require("./middleware/notFound");
 const errorHandler = require("./middleware/errorHandler");
+const { redactSensitiveText } = require("./utils/redact");
 
 const app = express();
 
@@ -21,22 +22,41 @@ app.use(helmet());
 const allowedOrigins = env.CLIENT_ORIGIN
     .split(",")
     .map((origin) => origin.trim())
-    .filter(Boolean);
+    .filter((origin) => Boolean(origin) && origin !== "*");
+
+const LOCAL_TENANT_ORIGIN_PATTERN =
+    /^http:\/\/([a-z0-9]+(?:-[a-z0-9]+)*)\.localhost:5173$/;
+
+const isAllowedOrigin = (origin) => {
+    if (!origin) {
+        return true;
+    }
+
+    if (allowedOrigins.includes(origin)) {
+        return true;
+    }
+
+    if (env.NODE_ENV !== "production") {
+        const match = LOCAL_TENANT_ORIGIN_PATTERN.exec(origin);
+        if (match && match[1].length <= 63) {
+            return true;
+        }
+    }
+
+    return false;
+};
 
 app.use(
     cors({
         origin: (origin, callback) => {
-            const isConfiguredOrigin =
-                !origin || allowedOrigins.includes(origin);
-
-            const isLocalTenantOrigin =
-                /^http:\/\/(acme|globex)\.localhost:5173$/.test(origin || "");
-
-            if (isConfiguredOrigin || isLocalTenantOrigin) {
+            if (isAllowedOrigin(origin)) {
                 return callback(null, true);
             }
 
-            return callback(new Error("Origin not allowed by CORS"));
+            const error = new Error("Origin not allowed by CORS");
+            error.statusCode = 403;
+            error.code = "CORS_ORIGIN_DENIED";
+            return callback(error);
         },
 
         methods: [
@@ -82,7 +102,11 @@ const startServer = async () => {
 
         return server;
     } catch (error) {
-        console.error("TenantOS startup failed:", error.message);
+        const safeMessage =
+            typeof error?.message === "string"
+                ? redactSensitiveText(error.message)
+                : "Unknown startup error";
+        console.error("TenantOS startup failed:", safeMessage);
         process.exit(1);
     }
 };
