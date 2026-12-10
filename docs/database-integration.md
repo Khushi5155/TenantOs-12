@@ -74,11 +74,15 @@ Database credentials and internal `databaseName` values are never exposed to the
 
 ## Authentication Integration
 
-Week 1 authentication testing uses controlled in-memory tenant-specific user fixtures (`server/src/fixtures/testUsers.js`) alongside `server/src/utils/password.js` and `server/src/utils/token.js`.
+Week 1 authentication testing uses controlled in-memory tenant-specific user fixtures (`server/src/fixtures/testUsers.js`) alongside `server/src/utils/password.js`, `server/src/utils/token.js`, `server/src/middleware/authMiddleware.js`, and `server/src/controllers/auth.controller.js`.
+
+- `POST /api/auth/login` authenticates against `testUsers.js` **only** when `NODE_ENV=test` and `TEST_USER_PASSWORD` is configured; otherwise it returns `503 AUTH_NOT_CONFIGURED`.
+- `GET /api/auth/me` validates the Bearer JWT and rejects cross-tenant tokens with `403 TENANT_MISMATCH`.
+- `server/src/models/User.js` exports a tenant-scoped `userSchema` (not registered on the master Mongoose connection) for Week 2.
 
 User lookup requires the resolved `tenantId` and normalized email address.
 
-Full tenant-specific database connections, persistent `User` models, and `/api/auth/login` endpoints are deferred to Week 2.
+Full tenant-specific database connections, persistent `User` queries, and production login remain deferred to Week 2.
 
 ## Error Handling
 
@@ -91,7 +95,7 @@ Centralized error handling (`notFound.js`, `errorHandler.js`) returns `{ success
 
 ## Test Commands (`server/`)
 
-- `npm test` — Offline Week 1 backend verification suite (model validation, hostname rules, API responses, error handling, CORS, production hardening)
+- `npm test` — Offline Week 1 backend verification suite (18 tests: model validation, `User` schema contract, hostname rules, API responses, auth routes & cross-tenant JWT enforcement, error handling, CORS, production hardening)
 - `npm run test:connection` — Database connection failure handling
 - `npm run test:auth-fixtures` — Week 1 auth fixtures, bcrypt utilities, and JWT utilities (requires `TEST_USER_PASSWORD`)
 - `npm run test:tenants` / `test:tenants-db` / `test:validation` / `test:updates` — Live MongoDB Atlas scripts (require `MASTER_DATABASE_URI`)
@@ -100,14 +104,16 @@ Centralized error handling (`notFound.js`, `errorHandler.js`) returns `{ success
 
 ### Implemented
 - Master database connection (`database.js`) and `Tenant` model (`Tenant.js`)
+- Tenant-scoped `User` schema definition (`User.js`, exported as schema only)
 - Tenant lookup service (`tenant.service.js`) and seed script (`seedTenants.js`)
 - Tenant resolution middleware (`tenantResolver.js`) and `/api/tenant/resolve` + `/api/health`
+- Test-mode auth endpoints (`POST /api/auth/login`, `GET /api/auth/me`) and `authMiddleware.js`
 - CORS origin validation (configured allowlist + valid `*.localhost:5173` in non-production) and `X-Tenant-Host` header support
 - Centralized error handling with credential log redaction
 - Week 1 auth fixtures and password/JWT utilities
 
 ### Tested (Verified in Current Environment)
-- Offline backend suite (`npm test`): 14/14 passing
+- Offline backend suite (`npm test`): 18/18 passing
 - Connection failure handling (`npm run test:connection`): passing
 - Auth fixtures & utilities (`npm run test:auth-fixtures`): 11/11 checks passing
 

@@ -489,6 +489,7 @@ describe("Week 1 Backend Verification Suite", () => {
                     env: {
                         PATH: process.env.PATH,
                         NODE_ENV: "production",
+                        TENANT_HOST_SOURCE: "request",
                         CLIENT_ORIGIN: "https://acme.tenantos.com",
                         JWT_ACCESS_SECRET: "ephemeral-prod-test-secret"
                     }
@@ -524,6 +525,7 @@ describe("Week 1 Backend Verification Suite", () => {
                         PATH: process.env.PATH,
                         NODE_ENV: "production",
                         CLIENT_ORIGIN: "https://acme.tenantos.com",
+                        TENANT_HOST_SOURCE: "request",
                         JWT_ACCESS_SECRET: "ephemeral-prod-test-secret"
                     }
                 }
