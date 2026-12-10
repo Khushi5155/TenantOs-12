@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Layers, LayoutDashboard, Users, ShieldCheck, FolderKanban, CreditCard, Settings, LogOut, ArrowUpRight, Building2, Fingerprint, Globe, Menu, X, Activity, Clock, Palette, ChevronRight } from 'lucide-react';
 import { useTenant } from '../hooks/useTenant';
+import { sanitizeHexColor, getSafeLogoUrl } from '../utils/branding';
 import '../styles/Dashboard.css';
 
 const modules = [
@@ -15,12 +16,11 @@ function readSession(tenant) {
     const payload = token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
     const claims = JSON.parse(atob(payload.padEnd(Math.ceil(payload.length/4)*4,'=')));
     if (!Number.isFinite(claims.exp) || claims.exp*1000 <= Date.now()) return null;
-    if (claims.tenantId && tenant.tenantId && String(claims.tenantId) !== String(tenant.tenantId)) return null;
+    if (claims.tenantId && tenant?.tenantId && String(claims.tenantId) !== String(tenant.tenantId)) return null;
     return {user, expiry: claims.exp*1000};
   } catch { return null; }
 }
 function clearSession() { ['user','accessToken','tenantId'].forEach(key => sessionStorage.removeItem(key)); }
-function color(value, fallback) { return /^#[0-9a-f]{6}$/i.test(value || '') ? value : fallback; }
 
 export default function Dashboard() {
   const { tenant } = useTenant();
@@ -48,9 +48,9 @@ export default function Dashboard() {
   const name = user.name || 'Workspace member';
   const role = typeof user.role === 'string' ? user.role : user.role?.name || 'Member';
   const company = tenant.companyName || 'Workspace';
-  const primary = color(tenant.branding?.primaryColor,'#2563eb');
-  const secondary = color(tenant.branding?.secondaryColor,'#f8fafc');
-  const logo = tenant.branding?.logo || tenant.branding?.logoUrl;
+  const primary = sanitizeHexColor(tenant.branding?.primaryColor,'#2563eb');
+  const secondary = sanitizeHexColor(tenant.branding?.secondaryColor,'#f8fafc');
+  const logo = getSafeLogoUrl(tenant.branding);
   const current = modules.find(([,path])=>path===pathname) || modules[0];
   const CurrentIcon = current[2];
   const logout = () => { clearSession(); navigate('/login',{replace:true}); };

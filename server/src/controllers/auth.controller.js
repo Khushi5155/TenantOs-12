@@ -4,7 +4,21 @@ const { generateAccessToken } = require("../utils/token");
 
 const createTestUserStore = require("../fixtures/testUsers");
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 let testUserStore;
+let cachedPassword;
+
+const getTestUserStore = async () => {
+    const password = process.env.TEST_USER_PASSWORD;
+
+    if (!testUserStore || cachedPassword !== password) {
+        testUserStore = await createTestUserStore();
+        cachedPassword = password;
+    }
+
+    return testUserStore;
+};
 
 const login = async (req, res, next) => {
     try {
@@ -13,17 +27,17 @@ const login = async (req, res, next) => {
         if (
             typeof email !== "string" ||
             typeof password !== "string" ||
-            !email.trim() ||
+            !EMAIL_PATTERN.test(email.trim()) ||
             !password
         ) {
             return res.status(400).json({
                 success: false,
                 code: "VALIDATION_ERROR",
-                message: "Email and password are required"
+                message: "Valid email and password are required"
             });
         }
 
-        if (env.NODE_ENV !== "test") {
+        if (env.NODE_ENV !== "test" || !process.env.TEST_USER_PASSWORD) {
             return res.status(503).json({
                 success: false,
                 code: "AUTH_NOT_CONFIGURED",
@@ -31,11 +45,9 @@ const login = async (req, res, next) => {
             });
         }
 
-        if (!testUserStore) {
-            testUserStore = await createTestUserStore();
-        }
+        const store = await getTestUserStore();
 
-        const user = await testUserStore.findUser(
+        const user = await store.findUser(
             req.tenant.tenantId,
             email
         );

@@ -1351,6 +1351,8 @@ This section documents the actual Week 1 backend implementation versus the full 
 |---|---|---|---|
 | `GET /api/health` | Public | None | Implemented & Tested |
 | `GET /api/tenant/resolve` | Public | `X-Tenant-Host` (local dev/`header` mode) or `Host` (`request`/production mode) | Implemented & Tested |
+| `POST /api/auth/login` | Public (Test mode only) | `X-Tenant-Host` / `Host` + JSON `{ email, password }` | Implemented (Test-mode fixtures only; `503 AUTH_NOT_CONFIGURED` outside `NODE_ENV=test`) |
+| `GET /api/auth/me` | Bearer JWT + Tenant | `Authorization: Bearer <token>` + tenant host | Implemented & Tested (enforces `403 TENANT_MISMATCH`) |
 
 ### Actual `GET /api/health` Response (200)
 
@@ -1424,6 +1426,6 @@ All Week 1 error responses (`errorHandler.js`) return:
 
 ## 16.5 Week 1 vs Week 2 Scope Boundary
 
-- **Implemented & Tested (Offline Suite)**: Express setup, env validation, `Tenant` schema validation, `tenantResolver`, `/api/health`, `/api/tenant/resolve`, CORS, error handler + URI redaction, `password.js` & `token.js` (`issuer: "tenantos"`), Week 1 test user fixtures.
-- **Not Yet Tested in Current Offline Run**: Live MongoDB Atlas scripts (`test:tenants`, `test:validation`, `test:updates`) and live browser-to-Atlas integration (require `.env` with `MASTER_DATABASE_URI`).
-- **Deferred to Week 2**: Persistent tenant `User` models, dynamic tenant DB connections & Mongoose pooling, `/api/auth/login` & `/api/auth/me`, `/api/tenant/branding` standalone endpoint, RBAC middleware, and Stripe metered billing.
+- **Implemented & Tested (Offline Suite)**: Express setup, env validation, `Tenant` schema validation, `User` schema contract (exported as schema only, not registered on master DB), `tenantResolver`, `/api/health`, `/api/tenant/resolve`, test-mode `/api/auth/login` & `/api/auth/me` + `authMiddleware`, CORS, error handler + URI redaction, `password.js` & `token.js` (`issuer: "tenantos"`), Week 1 test user fixtures.
+- **Not Yet Tested in Current Offline Run**: Live MongoDB Atlas scripts (`test:tenants`, `test:validation`, `test:updates`) and interactive Chrome browser session (requires `.env` with `MASTER_DATABASE_URI` and Chrome remote debugging).
+- **Deferred to Week 2**: Persistent tenant `User` database queries, dynamic tenant DB connections & Mongoose pooling, production login backed by tenant DBs, `/api/tenant/branding` standalone endpoint, RBAC middleware, and Stripe metered billing.

@@ -4,9 +4,10 @@ import { Layers, Building2, ShieldCheck, ArrowRight, Mail, Lock, Eye, EyeOff, Lo
 import { useTenant } from '../hooks/useTenant';
 import { loginUser } from '../services/tenantService';
 import getTenantHostname from '../utils/getTenantHostname';
+import { sanitizeHexColor, getSafeLogoUrl } from '../utils/branding';
 import '../styles/Login.css';
 
-const color = (value, fallback) => /^#[0-9a-f]{6}$/i.test(value || '') ? value : fallback;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function Login() {
   const { tenant } = useTenant();
@@ -18,18 +19,19 @@ export default function Login() {
   const [error, setError] = useState('');
   const company = tenant?.companyName || 'Workspace';
   const hostname = getTenantHostname();
-  const primary = color(tenant?.branding?.primaryColor, '#2563eb');
-  const secondary = color(tenant?.branding?.secondaryColor, '#f8fafc');
-  const logo = tenant?.branding?.logo || tenant?.branding?.logoUrl;
+  const primary = sanitizeHexColor(tenant?.branding?.primaryColor, '#2563eb');
+  const secondary = sanitizeHexColor(tenant?.branding?.secondaryColor, '#f8fafc');
+  const logo = getSafeLogoUrl(tenant?.branding);
   async function submit(event) {
     event.preventDefault();
     if (busy) return;
     setError('');
     if (!hostname || !tenant?.tenantId) { setError('Unable to identify your workspace.'); return; }
-    if (!email.trim() || !password) { setError('Enter your email and password.'); return; }
+    const trimmedEmail = email.trim();
+    if (!EMAIL_PATTERN.test(trimmedEmail) || !password) { setError('Enter a valid email and password.'); return; }
     setBusy(true);
     try {
-      const response = await loginUser({ email: email.trim(), password, hostname });
+      const response = await loginUser({ email: trimmedEmail, password, hostname });
       const user = response?.data?.user;
       const token = response?.data?.accessToken;
       if (response?.success === false || !user || typeof token !== 'string' || !token) throw new Error('Invalid response');

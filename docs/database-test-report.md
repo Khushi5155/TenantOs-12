@@ -108,7 +108,7 @@ npm test
 server/src/scripts/testWeek1Backend.js
 ```
 
-**Result:** 14 passed, 0 failed.
+**Result:** 18 passed, 0 failed (re-verified 10 December 2026).
 
 The verification suite covered:
 
@@ -134,6 +134,13 @@ The verification suite covered:
 -   Production tenant resolution restrictions.
 -   Production rejection of header-based tenant resolution.
 -   Production exclusion of localhost base domains.
+-   Tenant `User` schema validation (`server/src/models/User.js`) without
+    registering on the master Mongoose connection.
+-   `POST /api/auth/login` test-mode authentication, email/password
+    validation, invalid credential rejection, inactive tenant rejection,
+    and `503 AUTH_NOT_CONFIGURED` protection outside `NODE_ENV=test`.
+-   `GET /api/auth/me` JWT verification, missing/tampered/expired token
+    rejection (401), and cross-tenant token rejection (403 `TENANT_MISMATCH`).
 
 The test suite uses an in-process HTTP server and stubbed tenant
 database queries. It does not perform live database writes.
@@ -268,16 +275,13 @@ authentication configuration is corrected.
 
 ## 11. GitHub Integration Status
 
-Previously reported project integration status:
+Repository: `https://github.com/Khushi5155/TenantOs-12`
 
--   Database implementation merged into `main`.
--   Database implementation PR: [#5](https://github.com/) .
--   Database documentation PR: [#9](https://github.com/) .
--   Database documentation completed.
+Merged milestones on `main`:
 
-These statuses reflect the previously reported integration state and
-should be checked against the current GitHub repository before final
-submission.
+-   Database setup & documentation (`PR #5`, `PR #9`, `PR #15`, `PR #18`).
+-   JWT auth middleware & tenant `User` schema (`PR #16`).
+-   Tenant resolution integration (`PR #17`).
 
 ## 12. Remaining Work
 

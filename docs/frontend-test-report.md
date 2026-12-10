@@ -67,5 +67,12 @@ database implementation files.
 The Week 1 frontend implementation is ready
 for local demonstration.
 
-Testing results are based on manual verification
-performed by the contributor.
+Manual browser results in the table above reflect earlier verification performed by the contributor.
+
+Automated verification re-executed on 10 December 2026:
+
+- `npm test` (`client/tests/utils.test.js`): 3 passed, 0 failed (hostname detection & branding sanitization)
+- `npm run lint` (`eslint .`): PASS (0 errors, 0 warnings)
+- `npm run build` (`vite build`): PASS (`dist/` built cleanly)
+- Vite `allowedHosts: ['.localhost']` HTTP probe: PASS (`acme.localhost`, `globex.localhost`, `unknown.localhost`, `inactiveco.localhost` return 200; disallowed external host returns 403)
+- Interactive Chrome DevTools session: BLOCKED in this environment (Chrome remote debugging port unavailable)

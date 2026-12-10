@@ -116,15 +116,29 @@ npm run dev
 
 Navigate to the client directory.
 
+```bash
 npm ci
+```
 
-Create a client/.env.local file.
+Create a `client/.env.local` file using `client/.env.example` as a reference:
 
+```env
 VITE_API_BASE_URL=http://localhost:5000/api
+```
 
-Adjust the port to match the running backend.
+`client/vite.config.js` configures `allowedHosts: ['.localhost']` so `acme.localhost`, `globex.localhost`, `unknown.localhost`, and future local tenant subdomains reach the React app.
 
+```bash
 npm run dev
+```
+
+## 7.1 Frontend Verification Commands
+
+```bash
+npm test      # Hostname detection & branding sanitization unit tests
+npm run lint  # ESLint check
+npm run build # Production Vite build check
+```
 
 ## 7. Tenant URLs
 
