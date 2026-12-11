@@ -3,13 +3,12 @@
   "version": "1.0.0",
   "description": "TenantOS Multi-Tenant SaaS Backend",
   "main": "src/server.js",
-  
   "scripts": {
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
-    "test:tenants": "node src/scripts/testTenantLookup.js"
+    "test:tenants": "node src/scripts/testTenantLookup.js",
+    "test:auth": "node --test src/tests/authMiddleware.test.js"
   },
-
   "keywords": [
     "tenantos",
     "saas",

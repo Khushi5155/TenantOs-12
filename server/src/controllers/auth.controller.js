@@ -1,3 +1,4 @@
+
 const env = require("../config/env");
 const { comparePassword } = require("../utils/password");
 const { generateAccessToken } = require("../utils/token");
@@ -94,4 +95,22 @@ const login = async (req, res, next) => {
     }
 };
 
-module.exports = { login };
+// Get currently authenticated user.
+const getCurrentUser = (req, res) => {
+    return res.status(200).json({
+        success: true,
+        message: "Authenticated user",
+        data: {
+            user: {
+                id: req.user.userId,
+                tenantId: req.user.tenantId,
+                role: req.user.role
+            }
+        }
+    });
+};
+
+module.exports = {
+    login,
+    getCurrentUser
+};

@@ -1,8 +1,9 @@
-
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Eye, EyeOff, Building2 } from "lucide-react";
 import { useTenant } from "../hooks/useTenant";
+import { loginUser } from "../services/tenantService";
+import getTenantHostname from "../utils/getTenantHostname";
 import "../styles/Login.css";
 
 function Login() {
@@ -10,6 +11,7 @@ function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
   const navigate = useNavigate();
   const { tenant } = useTenant();
@@ -18,7 +20,7 @@ function Login() {
   const primaryColor = tenant?.branding?.primaryColor || "#315bea";
   const logo = tenant?.branding?.logo;
 
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
     setError("");
 
@@ -32,9 +34,36 @@ function Login() {
       return;
     }
 
-    // Demo navigation only. Real authentication
-    // will be connected with the backend later.
-    navigate("/dashboard");
+    const hostname = getTenantHostname();
+
+    if (!hostname) {
+      setError("Unable to identify your workspace.");
+      return;
+    }
+
+    try {
+      setLoading(true);
+
+      const response = await loginUser({
+        email: email.trim(),
+        password,
+        hostname,
+      });
+
+      const { user, accessToken } = response.data;
+
+      sessionStorage.setItem("accessToken", accessToken);
+      sessionStorage.setItem("user", JSON.stringify(user));
+
+      navigate("/dashboard");
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+        "Login failed. Please try again."
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -107,8 +136,9 @@ function Login() {
             type="submit"
             className="login-button"
             style={{ backgroundColor: primaryColor }}
+            disabled={loading}
           >
-            Sign In
+            {loading ? "Signing In..." : "Sign In"}
           </button>
         </form>
 
@@ -122,4 +152,3 @@ function Login() {
 }
 
 export default Login;
-
