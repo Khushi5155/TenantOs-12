@@ -1,3 +1,4 @@
+
 {
   "name": "tenantos-server",
   "version": "1.0.0",
@@ -6,7 +7,17 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
+    "seed:tenants": "node src/scripts/seedTenants.js",
+    "test": "node --test src/scripts/testWeek1Backend.js src/scripts/testTenantDatabase.js",
+    "test:backend": "node --test src/scripts/testWeek1Backend.js",
+    "test:tenant-db": "node --test src/scripts/testTenantDatabase.js",
+    "test:tenant-connections": "node src/scripts/testTenantConnections.js",
     "test:tenants": "node src/scripts/testTenantLookup.js",
+    "test:tenants-db": "node src/scripts/testTenants.js",
+    "test:validation": "node src/scripts/testValidation.js",
+    "test:updates": "node src/scripts/testUpdates.js",
+    "test:connection": "node src/scripts/testConnectionFailure.js",
+    "test:auth-fixtures": "node src/scripts/testUserFixtures.js",
     "test:auth": "node --test src/tests/authMiddleware.test.js"
   },
   "keywords": [

@@ -12,6 +12,10 @@ const createHttpError = (statusCode, code, message) => {
 };
 
 const getRequestHostname = (req) => {
+    if (env.NODE_ENV === "production") {
+        return req.hostname;
+    }
+
     if (env.TENANT_HOST_SOURCE === "header") {
         return req.get("X-Tenant-Host");
     }
@@ -49,9 +53,9 @@ const extractTenantSubdomain = (rawHostname) => {
         );
     }
 
-    const baseDomains = env.TENANT_BASE_DOMAINS || [
+    const baseDomains = [...(env.TENANT_BASE_DOMAINS || [
         env.TENANT_BASE_DOMAIN
-    ];
+    ])].sort((a, b) => b.length - a.length);
 
     const matchedDomain = baseDomains.find((domain) =>
         hostname.endsWith(`.${domain}`)

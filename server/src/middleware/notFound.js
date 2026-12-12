@@ -4,6 +4,7 @@ const notFound = (req, res, next) => {
     );
 
     error.statusCode = 404;
+    error.code = "ROUTE_NOT_FOUND";
 
     next(error);
 };

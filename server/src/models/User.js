@@ -27,11 +27,11 @@ const userSchema = new mongoose.Schema(
         },
 
         role: {
-    type: String,
-    required: true,
-    trim: true,
-    default: "Viewer"
-},
+            type: String,
+            enum: ["admin", "manager", "viewer"],
+            default: "viewer",
+            required: true
+        },
 
         status: {
             type: String,
@@ -46,12 +46,11 @@ const userSchema = new mongoose.Schema(
     }
 );
 
-// Email uniqueness is scoped to the tenant database.
+// Unique email index within each tenant database.
 userSchema.index(
     { email: 1 },
     { unique: true }
 );
 
-// Export schema so it can be registered on
-// the appropriate tenant-specific connection later.
+// Export schema for tenant-specific connections.
 module.exports = userSchema;

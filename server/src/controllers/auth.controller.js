@@ -2,10 +2,25 @@
 const env = require("../config/env");
 const { comparePassword } = require("../utils/password");
 const { generateAccessToken } = require("../utils/token");
-
+const { getTenantConnection } = require("../config/tenantConnectionManager");
+const UserSchema = require("../models/User");
 const createTestUserStore = require("../fixtures/testUsers");
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 let testUserStore;
+let cachedPassword;
+
+const getTestUserStore = async () => {
+    const password = process.env.TEST_USER_PASSWORD;
+
+    if (!testUserStore || cachedPassword !== password) {
+        testUserStore = await createTestUserStore();
+        cachedPassword = password;
+    }
+
+    return testUserStore;
+};
 
 const login = async (req, res, next) => {
     try {
@@ -14,32 +29,52 @@ const login = async (req, res, next) => {
         if (
             typeof email !== "string" ||
             typeof password !== "string" ||
-            !email.trim() ||
+            !EMAIL_PATTERN.test(email.trim()) ||
             !password
         ) {
             return res.status(400).json({
                 success: false,
                 code: "VALIDATION_ERROR",
-                message: "Email and password are required"
+                message: "Valid email and password are required"
             });
         }
 
-        if (env.NODE_ENV !== "test") {
-            return res.status(503).json({
+        if (!req.tenant || !req.tenant.tenantId) {
+            return res.status(400).json({
                 success: false,
-                code: "AUTH_NOT_CONFIGURED",
-                message: "Tenant authentication is not configured yet"
+                code: "TENANT_CONTEXT_MISSING",
+                message: "Tenant context is required"
             });
         }
 
-        if (!testUserStore) {
-            testUserStore = await createTestUserStore();
-        }
+        const normalizedEmail = email.trim().toLowerCase();
+        let user;
 
-        const user = await testUserStore.findUser(
-            req.tenant.tenantId,
-            email
-        );
+        if (env.NODE_ENV === "test") {
+            if (!process.env.TEST_USER_PASSWORD) {
+                return res.status(503).json({
+                    success: false,
+                    code: "AUTH_NOT_CONFIGURED",
+                    message: "Test authentication is not configured"
+                });
+            }
+
+            const store = await getTestUserStore();
+
+            user = await store.findUser(
+                req.tenant.tenantId,
+                normalizedEmail
+            );
+        } else {
+            const connection = await getTenantConnection(req.tenant);
+
+            const User = connection.models.User ||
+                connection.model("User", UserSchema);
+
+            user = await User.findOne({
+                email: normalizedEmail
+            }).select("+passwordHash");
+        }
 
         if (!user) {
             return res.status(401).json({
@@ -89,13 +124,11 @@ const login = async (req, res, next) => {
                 accessToken
             }
         });
-
     } catch (error) {
         next(error);
     }
 };
 
-// Get currently authenticated user.
 const getCurrentUser = (req, res) => {
     return res.status(200).json({
         success: true,
