@@ -24,16 +24,24 @@ const errorHandler = (err, req, res, next) => {
         NO_TENANT_SUBDOMAIN: "Invalid tenant hostname",
         TENANT_NOT_FOUND: "Tenant not found",
         TENANT_INACTIVE: "This organization is currently unavailable",
+        TENANT_CONTEXT_MISSING: "Tenant context is required",
+        INVALID_TENANT_CONFIGURATION: "Invalid tenant configuration",
+        TENANT_DATABASE_MISMATCH: "Tenant database configuration mismatch",
+        TENANT_DATABASE_UNAVAILABLE: "Tenant database is temporarily unavailable",
+        TENANT_CONNECTION_MISMATCH: "Tenant database is temporarily unavailable",
+        TENANT_CONNECTION_LIMIT: "Tenant database is temporarily unavailable",
         ROUTE_NOT_FOUND: "Route not found",
         CORS_ORIGIN_DENIED: "Origin not allowed by CORS"
     };
 
     const message =
-        statusCode >= 500
-            ? "Internal server error"
-            : err.type === "entity.parse.failed"
-                ? "Invalid JSON payload"
-                : errorMessages[err.code] || "Something went wrong";
+        statusCode === 503
+            ? errorMessages[err.code] || "Service temporarily unavailable"
+            : statusCode >= 500
+                ? "Internal server error"
+                : err.type === "entity.parse.failed"
+                    ? "Invalid JSON payload"
+                    : errorMessages[err.code] || "Something went wrong";
 
     return res.status(statusCode).json({
         success: false,
