@@ -30,7 +30,7 @@ async function testUpdates() {
                 }
             },
             {
-                new: true,
+                returnDocument: "after",
                 runValidators: true
             }
         );
@@ -47,7 +47,7 @@ async function testUpdates() {
             testTenant._id,
             { $set: { status: "inactive" } },
             {
-                new: true,
+                returnDocument: "after",
                 runValidators: true
             }
         );
