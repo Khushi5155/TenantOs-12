@@ -32,6 +32,22 @@ const tenantDatabase = async (req, res, next) => {
             );
         }
 
+        if (tenant.databaseName === "tenantos_master") {
+            throw createHttpError(
+                400,
+                "INVALID_TENANT_CONFIGURATION",
+                "Invalid tenant database configuration"
+            );
+        }
+
+        if (tenant.status !== "active") {
+            throw createHttpError(
+                403,
+                "TENANT_INACTIVE",
+                "Access unavailable for this tenant"
+            );
+        }
+
         const connection = await tenantConnectionManager.getTenantConnection(tenant);
 
         if (!connection || connection.readyState !== 1) {
@@ -39,6 +55,17 @@ const tenantDatabase = async (req, res, next) => {
                 503,
                 "TENANT_DATABASE_UNAVAILABLE",
                 "Tenant database is temporarily unavailable"
+            );
+        }
+
+        if (
+            connection.name === "tenantos_master" ||
+            (connection.name && connection.name !== tenant.databaseName)
+        ) {
+            throw createHttpError(
+                403,
+                "TENANT_DATABASE_MISMATCH",
+                "Tenant database configuration mismatch"
             );
         }
 

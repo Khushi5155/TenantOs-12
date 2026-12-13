@@ -25,6 +25,8 @@ const errorHandler = (err, req, res, next) => {
         TENANT_NOT_FOUND: "Tenant not found",
         TENANT_INACTIVE: "This organization is currently unavailable",
         TENANT_CONTEXT_MISSING: "Tenant context is required",
+        TENANT_DB_CONTEXT_MISSING: "Tenant database context is required",
+        TENANT_MISMATCH: "Token does not belong to this tenant",
         INVALID_TENANT_CONFIGURATION: "Invalid tenant configuration",
         TENANT_DATABASE_MISMATCH: "Tenant database configuration mismatch",
         TENANT_DATABASE_UNAVAILABLE: "Tenant database is temporarily unavailable",
