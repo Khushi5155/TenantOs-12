@@ -108,7 +108,11 @@ const tenantResolver = async (req, res, next) => {
             );
         }
 
-        req.tenant = tenant;
+        if (tenant.branding && typeof tenant.branding === "object") {
+            Object.freeze(tenant.branding);
+        }
+
+        req.tenant = Object.freeze(tenant);
 
         console.log(
             `Tenant resolved successfully: ${tenant.subdomain}`
