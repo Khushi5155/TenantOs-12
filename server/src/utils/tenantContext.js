@@ -127,5 +127,6 @@ const getTenantModel = (req, modelName, schema) => {
 
 module.exports = {
     assertTenantDatabaseContext,
-    getTenantModel
+    getTenantModel,
+    isValidTenantDatabaseName
 };

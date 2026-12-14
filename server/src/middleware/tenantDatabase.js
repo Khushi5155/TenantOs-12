@@ -1,4 +1,5 @@
 const tenantConnectionManager = require("../config/tenantConnectionManager");
+const { isValidTenantDatabaseName } = require("../utils/tenantContext");
 
 const createHttpError = (statusCode, code, message) => {
     const error = new Error(message);
@@ -32,7 +33,9 @@ const tenantDatabase = async (req, res, next) => {
             );
         }
 
-        if (tenant.databaseName === "tenantos_master") {
+        const normalizedDatabaseName = tenant.databaseName.trim();
+
+        if (!isValidTenantDatabaseName(normalizedDatabaseName)) {
             throw createHttpError(
                 400,
                 "INVALID_TENANT_CONFIGURATION",
@@ -59,8 +62,8 @@ const tenantDatabase = async (req, res, next) => {
         }
 
         if (
-            connection.name === "tenantos_master" ||
-            (connection.name && connection.name !== tenant.databaseName)
+            !isValidTenantDatabaseName(connection.name) ||
+            connection.name !== normalizedDatabaseName
         ) {
             throw createHttpError(
                 403,
