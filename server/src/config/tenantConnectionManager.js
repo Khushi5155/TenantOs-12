@@ -7,18 +7,29 @@ const Tenant = require("../models/Tenant");
 const tenantConnections = new Map();
 
 const DATABASE_PATTERN = /^tenantos_[a-z0-9_]+$/;
-const MAX_TENANT_CONNECTIONS = 20;
 
-const POOL_OPTIONS = {
-    maxPoolSize: 10,
-    minPoolSize: 0,
-    serverSelectionTimeoutMS: 10000,
-    connectTimeoutMS: 10000,
-    waitQueueTimeoutMS: 10000,
-    maxIdleTimeMS: 60000,
+const MAX_TENANT_CONNECTIONS = env.TENANT_MAX_CONNECTIONS;
+
+const POOL_OPTIONS = Object.freeze({
+    maxPoolSize: env.TENANT_MAX_POOL_SIZE,
+    minPoolSize: env.TENANT_MIN_POOL_SIZE,
+
+    serverSelectionTimeoutMS:
+        env.TENANT_SERVER_SELECTION_TIMEOUT_MS,
+
+    connectTimeoutMS:
+        env.TENANT_CONNECT_TIMEOUT_MS,
+
+    waitQueueTimeoutMS:
+        env.TENANT_WAIT_QUEUE_TIMEOUT_MS,
+
+    maxIdleTimeMS:
+        env.TENANT_MAX_IDLE_TIME_MS,
+
     bufferCommands: false,
     authSource: "admin"
-};
+});
+
 
 const createError = (statusCode, code, message) => {
     const error = new Error(message);
