@@ -244,3 +244,144 @@ for the tested scenarios.
 - Record-level cross-tenant isolation testing
 - Final integration verification
 - Week 2 database test report
+
+
+
+## 13. Day 3 — Configurable Connection Pooling
+
+Date: 14 December 2026
+Developer: Shyam Jadav
+Branch: feature/database-setup
+
+### Objective
+
+Improve the tenant database connection manager by
+centralizing connection pool configuration, validating
+environment settings and controlling resource consumption.
+
+### Implementation
+
+Updated files:
+
+- server/src/config/env.js
+- server/src/config/tenantConnectionManager.js
+- server/.env.example
+
+New test script:
+
+- server/src/scripts/testTenantPooling.js
+
+The connection manager now reads validated pool settings
+from the centralized environment configuration instead
+of using hardcoded values.
+
+Existing integration contracts remain unchanged.
+
+### Environment Configuration
+
+| Variable | Default |
+|---|---|
+| TENANT_MAX_CONNECTIONS | 20 |
+| TENANT_MAX_POOL_SIZE | 10 |
+| TENANT_MIN_POOL_SIZE | 0 |
+| TENANT_CONNECT_TIMEOUT_MS | 10000 |
+| TENANT_SERVER_SELECTION_TIMEOUT_MS | 10000 |
+| TENANT_WAIT_QUEUE_TIMEOUT_MS | 10000 |
+| TENANT_MAX_IDLE_TIME_MS | 60000 |
+
+These values are development defaults and can be
+configured according to deployment requirements.
+
+### Configuration Validation
+
+The environment configuration rejects:
+
+- Invalid numeric values
+- Fractional pool sizes
+- Negative pool sizes
+- Zero maximum pool size
+- Invalid tenant capacity
+- Invalid timeout configuration
+- Minimum pool size exceeding maximum pool size
+
+### Resource Management
+
+The connection manager enforces a configurable maximum
+number of managed tenant connections per backend process.
+
+When the configured capacity is reached:
+
+- Existing tenant connections can still be reused.
+- New tenant connections are rejected with a controlled error.
+- Capacity becomes available after managed connections
+  are successfully closed and removed from the cache.
+
+Automatic connection eviction is not currently enabled
+to avoid interrupting active database operations.
+
+MongoDB maintains connection pools per server and may
+use additional monitoring connections. The configured
+tenant capacity is not a global socket limit.
+
+### Connection Pooling Test Results
+
+| Test | Result |
+|---|---|
+| Valid default-equivalent configuration | PASS |
+| Custom pool configuration | PASS |
+| Zero maximum pool size rejected | PASS |
+| Negative minimum pool size rejected | PASS |
+| Minimum pool exceeds maximum rejected | PASS |
+| Invalid timeout rejected | PASS |
+| Fractional pool size rejected | PASS |
+| Invalid tenant capacity rejected | PASS |
+| Connection with custom pool settings | PASS |
+| Actual driver pool options verified | PASS |
+| Tenant capacity limit enforced | PASS |
+| Existing connection reused at capacity | PASS |
+| Capacity released after cleanup | PASS |
+
+Total: 13/13 pooling checks passed.
+
+### Regression Test Results
+
+All previously implemented database test scripts
+were executed successfully after the configuration changes.
+
+| Test Category | Passed | Failed |
+|---|---|---|
+| Initial connection tests | 7 | 0 |
+| Tenant configuration validation | 11 | 0 |
+| Database permissions | 10 | 0 |
+| Connection failure and recovery | 5 | 0 |
+| Connection pooling configuration | 13 | 0 |
+| Total | 46 | 0 |
+
+### Integration Compatibility
+
+The following exported interfaces remain unchanged:
+
+- getTenantConnection(tenant)
+- closeAllTenantConnections()
+
+Backend middleware and authentication integration
+can continue using the existing connection manager.
+
+### Limitations
+
+The completed tests verify configuration validation,
+actual driver options, connection reuse and capacity
+management.
+
+Production load testing, advanced connection lifecycle
+management and record-level isolation verification
+remain pending.
+
+### Remaining Week 2 Tasks
+
+- Tenant-specific model registration utilities
+- Advanced connection lifecycle management
+- Graceful shutdown integration
+- Record-level database isolation testing
+- Final backend and authentication integration verification
+- Week 2 database test report
