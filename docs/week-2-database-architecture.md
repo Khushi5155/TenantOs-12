@@ -385,3 +385,158 @@ remain pending.
 - Record-level database isolation testing
 - Final backend and authentication integration verification
 - Week 2 database test report
+
+
+
+## 14. Day 4 — Tenant-Specific Model Integration
+
+Date: 15 December 2026
+Developer: Shyam Jadav
+Branch: feature/database-setup
+
+### Objective
+
+Verify tenant-specific Mongoose model registration,
+database binding, schema validation and actual model
+operations using independent tenant database connections.
+
+### Implementation
+
+Reused the existing tenant model registration utility:
+
+- server/src/utils/tenantContext.js
+
+Reused the existing shared User schema:
+
+- server/src/models/User.js
+
+Created a database-level integration test script:
+
+- server/src/scripts/testTenantModels.js
+
+No duplicate User schema or model registration utility
+was introduced.
+
+### Model Registration Architecture
+
+The shared User schema is registered independently
+on each managed tenant database connection.
+
+The existing getTenantModel utility retrieves or
+registers the model using the trusted tenant context.
+
+Acme:
+
+- Database: tenantos_acme
+- Model: User
+- Collection: users
+
+Globex:
+
+- Database: tenantos_globex
+- Model: User
+- Collection: users
+
+Both tenants share the same schema definition but
+maintain independent Mongoose model instances.
+
+### Authentication Integration Contract
+
+The authentication developer can reuse the existing
+tenant model registration utility:
+
+```javascript
+const { getTenantModel } = require("../utils/tenantContext");
+const UserSchema = require("../models/User");
+
+const User = getTenantModel(req, "User", UserSchema);
+```
+
+The trusted tenant resolution and tenant database
+middleware must execute before model registration.
+
+Normal user queries exclude passwordHash.
+
+Authentication queries can explicitly retrieve the
+password hash using:
+
+```javascript
+const user = await User.findOne({ email })
+    .select("+passwordHash");
+```
+
+The password hash must never be returned to clients.
+
+### Tenant Model Test Results
+
+| Test | Result |
+|---|---|
+| Acme User model registration | PASS |
+| Globex User model registration | PASS |
+| Independent tenant model instances | PASS |
+| Repeated model registration and reuse | PASS |
+| Acme database binding | PASS |
+| Globex database binding | PASS |
+| No global User model registration | PASS |
+| Correct users collection | PASS |
+| User schema validation | PASS |
+| Default role and status | PASS |
+| Acme actual model create and read | PASS |
+| Acme passwordHash field protection | PASS |
+| Acme temporary user cleanup | PASS |
+| Globex actual model create and read | PASS |
+| Globex passwordHash field protection | PASS |
+| Globex temporary user cleanup | PASS |
+
+Total: 16/16 tenant model checks passed.
+
+### Database Safety
+
+Temporary inactive test users were created with
+unique email addresses and MongoDB ObjectIds.
+
+Passwords were randomly generated and hashed.
+
+Only the specific temporary test records were removed
+after testing.
+
+Existing authentication users were not modified.
+
+### Regression Test Results
+
+| Test Category | Passed | Failed |
+|---|---|---|
+| Initial connection tests | 7 | 0 |
+| Tenant configuration validation | 11 | 0 |
+| Database permissions | 10 | 0 |
+| Connection failure and recovery | 5 | 0 |
+| Connection pooling | 13 | 0 |
+| Tenant-specific models | 16 | 0 |
+| Total | 62 | 0 |
+
+### Integration Status
+
+Tenant-specific User model registration has been
+verified against actual MongoDB databases.
+
+Existing connection manager functionality remains
+compatible with the tenant model registration utility.
+
+Persistent authentication endpoint integration is
+handled separately by the authentication developer.
+
+### Limitations
+
+The tests verify database-level model functionality
+and password hash query exclusion.
+
+End-to-end persistent authentication and explicit
+record-level cross-tenant access tests remain pending.
+
+### Remaining Week 2 Tasks
+
+- Advanced connection lifecycle management
+- Graceful shutdown integration
+- Record-level cross-tenant isolation testing
+- Final backend and authentication integration
+- Week 2 database test report
