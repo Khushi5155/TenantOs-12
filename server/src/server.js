@@ -1,4 +1,6 @@
-﻿
+﻿const {
+    installGracefulShutdown
+} = require("./utils/gracefulShutdown");
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
@@ -91,14 +93,10 @@ const startServer = async () => {
         await connectMasterDatabase();
 
         const server = app.listen(env.PORT, () => {
-            console.log("--------------------------------");
-            console.log("TenantOS Backend Started");
-            console.log("--------------------------------");
-            console.log(`Environment: ${env.NODE_ENV}`);
-            console.log(`Port: ${env.PORT}`);
-            console.log(`Health: http://localhost:${env.PORT}/api/health`);
-            console.log("--------------------------------");
-        });
+    console.log(`Server running on port ${env.PORT}`);
+});
+
+installGracefulShutdown(server);
 
         return server;
     } catch (error) {
