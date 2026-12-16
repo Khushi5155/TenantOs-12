@@ -1,6 +1,8 @@
 const { verifyAccessToken } = require("../utils/token");
 
 const authMiddleware = (req, res, next) => {
+    delete req.user;
+
     try {
         const authHeader = req.get("Authorization");
 
@@ -24,7 +26,15 @@ const authMiddleware = (req, res, next) => {
 
         const decoded = verifyAccessToken(token);
 
-        if (!decoded.sub || !decoded.tenantId) {
+        if (
+            !decoded ||
+            typeof decoded !== "object" ||
+            Array.isArray(decoded) ||
+            typeof decoded.sub !== "string" ||
+            !decoded.sub.trim() ||
+            typeof decoded.tenantId !== "string" ||
+            !decoded.tenantId.trim()
+        ) {
             return res.status(401).json({
                 success: false,
                 code: "INVALID_TOKEN",
@@ -32,7 +42,31 @@ const authMiddleware = (req, res, next) => {
             });
         }
 
-        if (!req.tenant || String(req.tenant.tenantId) !== String(decoded.tenantId)) {
+        if (
+            !req.tenant ||
+            typeof req.tenant !== "object" ||
+            typeof req.tenant.tenantId !== "string" ||
+            !req.tenant.tenantId.trim()
+        ) {
+            return res.status(400).json({
+                success: false,
+                code: "TENANT_CONTEXT_MISSING",
+                message: "Tenant context is required"
+            });
+        }
+
+        if (req.tenant.status !== "active") {
+            return res.status(403).json({
+                success: false,
+                code: "TENANT_INACTIVE",
+                message: "This organization is currently unavailable"
+            });
+        }
+
+        const tokenTenantId = decoded.tenantId.trim();
+        const resolvedTenantId = req.tenant.tenantId.trim();
+
+        if (resolvedTenantId !== tokenTenantId) {
             return res.status(403).json({
                 success: false,
                 code: "TENANT_MISMATCH",
@@ -40,11 +74,11 @@ const authMiddleware = (req, res, next) => {
             });
         }
 
-        req.user = {
-            userId: decoded.sub,
-            tenantId: decoded.tenantId,
+        req.user = Object.freeze({
+            userId: decoded.sub.trim(),
+            tenantId: tokenTenantId,
             role: decoded.role
-        };
+        });
 
         next();
     } catch (error) {
