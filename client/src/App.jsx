@@ -2,19 +2,33 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import TenantStatus from './pages/TenantStatus';
+import NotFound from './pages/NotFound';
 import { TenantProvider } from './context/TenantContext';
 import { useTenant } from './hooks/useTenant';
 
 function AppRoutes() {
   const { tenant, loading, error } = useTenant();
+
   if (loading || error || !tenant) return <TenantStatus />;
-  return <Routes>
-    <Route path="/" element={<Navigate to="/login" replace />} />
-    <Route path="/login" element={<Login />} />
-    {['dashboard', 'users', 'roles', 'projects', 'billing', 'settings'].map(page => <Route key={page} path={`/${page}`} element={<Dashboard />} />)}
-    <Route path="*" element={<Navigate to="/login" replace />} />
-  </Routes>;
+
+  return (
+    <Routes>
+      <Route path="/" element={<Navigate to="/login" replace />} />
+      <Route path="/login" element={<Login />} />
+      {['dashboard', 'users', 'roles', 'projects', 'billing', 'settings'].map(page => (
+        <Route key={page} path={`/${page}`} element={<Dashboard />} />
+      ))}
+      <Route path="*" element={<NotFound />} />
+    </Routes>
+  );
 }
+
 export default function App() {
-  return <TenantProvider><BrowserRouter><AppRoutes /></BrowserRouter></TenantProvider>;
+  return (
+    <TenantProvider>
+      <BrowserRouter>
+        <AppRoutes />
+      </BrowserRouter>
+    </TenantProvider>
+  );
 }

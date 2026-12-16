@@ -1,24 +1,8 @@
-const env = require("../config/env");
 const { comparePassword } = require("../utils/password");
 const { generateAccessToken } = require("../utils/token");
-
-const createTestUserStore = require("../fixtures/testUsers");
+const UserSchema = require("../models/User");
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-let testUserStore;
-let cachedPassword;
-
-const getTestUserStore = async () => {
-    const password = process.env.TEST_USER_PASSWORD;
-
-    if (!testUserStore || cachedPassword !== password) {
-        testUserStore = await createTestUserStore();
-        cachedPassword = password;
-    }
-
-    return testUserStore;
-};
 
 const login = async (req, res, next) => {
     try {
@@ -37,20 +21,22 @@ const login = async (req, res, next) => {
             });
         }
 
-        if (env.NODE_ENV !== "test" || !process.env.TEST_USER_PASSWORD) {
+        if (!req.tenantConnection) {
             return res.status(503).json({
                 success: false,
-                code: "AUTH_NOT_CONFIGURED",
-                message: "Tenant authentication is not configured yet"
+                code: "TENANT_DATABASE_UNAVAILABLE",
+                message: "Tenant database is unavailable"
             });
         }
 
-        const store = await getTestUserStore();
+        // Get the User model from the current tenant database.
+        const User = req.tenantConnection.models.User ||
+            req.tenantConnection.model("User", UserSchema);
 
-        const user = await store.findUser(
-            req.tenant.tenantId,
-            email
-        );
+        // Find user only inside the resolved tenant database.
+        const user = await User.findOne({
+            email: email.trim().toLowerCase()
+        }).select("+passwordHash");
 
         if (!user) {
             return res.status(401).json({
@@ -105,18 +91,43 @@ const login = async (req, res, next) => {
         next(error);
     }
 };
-const getCurrentUser = (req, res) => {
-    return res.status(200).json({
-        success: true,
-        message: "Authenticated user",
-        data: {
-            user: {
-                id: req.user.userId,
-                tenantId: req.user.tenantId,
-                role: req.user.role
-            }
+
+const getCurrentUser = async (req, res, next) => {
+    try {
+        const User = req.tenantConnection.models.User ||
+            req.tenantConnection.model("User", UserSchema);
+
+        const user = await User.findById(req.user.userId)
+            .select("name email role status");
+
+        if (!user || user.status !== "active") {
+            return res.status(401).json({
+                success: false,
+                code: "USER_NOT_FOUND",
+                message: "User account is unavailable"
+            });
         }
-    });
+
+        return res.status(200).json({
+            success: true,
+            message: "Authenticated user",
+            data: {
+                user: {
+                    id: user._id,
+                    name: user.name,
+                    email: user.email,
+                    role: user.role,
+                    tenantId: req.user.tenantId
+                }
+            }
+        });
+
+    } catch (error) {
+        next(error);
+    }
 };
 
-module.exports = { login, getCurrentUser };
+module.exports = {
+    login,
+    getCurrentUser
+};

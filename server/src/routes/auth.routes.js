@@ -1,6 +1,7 @@
-const express = require("express");
+﻿const express = require("express");
 
 const { tenantResolver } = require("../middleware/tenantResolver");
+const { tenantDatabase } = require("../middleware/tenantDatabase");
 const authMiddleware = require("../middleware/authMiddleware");
 
 const {
@@ -11,9 +12,20 @@ const {
 const router = express.Router();
 
 // Public login route.
-router.post("/login", tenantResolver, login);
+router.post(
+    "/login",
+    tenantResolver,
+    tenantDatabase,
+    login
+);
 
-// Protected route.
-router.get("/me", tenantResolver, authMiddleware, getCurrentUser);
+// Protected current-user route.
+router.get(
+    "/me",
+    tenantResolver,
+    tenantDatabase,
+    authMiddleware,
+    getCurrentUser
+);
 
 module.exports = router;
