@@ -74,15 +74,19 @@ Database credentials and internal `databaseName` values are never exposed to the
 
 ## Authentication Integration
 
-Week 1 authentication testing uses controlled in-memory tenant-specific user fixtures (`server/src/fixtures/testUsers.js`) alongside `server/src/utils/password.js`, `server/src/utils/token.js`, `server/src/middleware/authMiddleware.js`, and `server/src/controllers/auth.controller.js`.
+Week 1–2 Phase 5 authentication currently uses controlled in-memory tenant-specific user fixtures (`server/src/fixtures/testUsers.js`) alongside `server/src/utils/password.js`, `server/src/utils/token.js`, `server/src/middleware/authMiddleware.js`, and `server/src/controllers/auth.controller.js`.
 
-- `POST /api/auth/login` authenticates against `testUsers.js` **only** when `NODE_ENV=test` and `TEST_USER_PASSWORD` is configured; otherwise it returns `503 AUTH_NOT_CONFIGURED`.
-- `GET /api/auth/me` validates the Bearer JWT and rejects cross-tenant tokens with `403 TENANT_MISMATCH`.
-- `server/src/models/User.js` exports a tenant-scoped `userSchema` (not registered on the master Mongoose connection) for Week 2.
+- **Current Fixture-Based Auth Routes (`server/src/routes/auth.routes.js`)**:
+  - `POST /api/auth/login`: `tenantResolver -> login` (authenticates against `testUsers.js` **only** when `NODE_ENV=test` and `TEST_USER_PASSWORD` is configured; returns `503 AUTH_NOT_CONFIGURED` otherwise).
+  - `GET /api/auth/me`: `tenantResolver -> authMiddleware -> getCurrentUser`.
+- **JWT Tenant Matching (`authMiddleware.js` & `getCurrentUser`)**:
+  - Rejects missing/empty Bearer tokens (`401 AUTH_TOKEN_MISSING`) and invalid/expired/wrong-issuer/unsupported-algorithm/incomplete tokens (`401 INVALID_TOKEN`).
+  - Rejects missing tenant context (`400 TENANT_CONTEXT_MISSING`) and inactive tenants (`403 TENANT_INACTIVE`).
+  - Compares verified `req.user.tenantId` against resolved `req.tenant.tenantId` (`403 TENANT_MISMATCH`), freezes `req.user`, and never overwrites `req.tenant`.
+  - `getCurrentUser` additionally validates missing `req.user` (`401 AUTHENTICATION_REQUIRED`).
+- `server/src/models/User.js` exports a tenant-scoped `userSchema` (never registered on the master Mongoose connection).
 
-User lookup requires the resolved `tenantId` and normalized email address.
-
-Full tenant-specific database connections, persistent `User` queries, and production login remain deferred to Week 2.
+Persistent tenant-database `User` authentication (`POST /api/auth/login` querying per-tenant DBs) is **not yet implemented** and remains pending Member 4 integration.
 
 ## Error Handling
 
@@ -95,36 +99,49 @@ Centralized error handling (`notFound.js`, `errorHandler.js`) returns `{ success
 
 ## Week 2 Tenant Database Context Integration (`tenantDatabase.js`)
 
-For routes that require tenant-specific database operations, attach `tenantDatabase` (`server/src/middleware/tenantDatabase.js`) **after** `tenantResolver` and **before** authentication/controllers that query tenant data:
+For protected tenant-specific database routes where JWT validation does not require a DB query, attach `authMiddleware` before `tenantDatabase` so unauthenticated or cross-tenant requests fail before opening a tenant connection:
 
 ```text
-Request -> tenantResolver -> tenantDatabase -> authMiddleware -> Controller -> Service -> req.tenantConnection
+Request -> tenantResolver -> authMiddleware -> tenantDatabase -> Controller -> Service -> req.tenantConnection
+```
+
+If an authentication route itself queries persistent tenant `User` records (Member 4 Week 2 integration), place `tenantDatabase` before the DB user lookup:
+
+```text
+Request -> tenantResolver -> tenantDatabase -> Auth / Membership Validation -> Controller
 ```
 
 - `tenantDatabase` reads only the trusted `req.tenant` populated by `tenantResolver`, calls `getTenantConnection(req.tenant)` from `server/src/config/tenantConnectionManager.js`, checks `connection.readyState === 1`, and sets `req.tenantConnection`.
 - Public routes (`/api/health`, `/api/tenant/resolve`) must **not** attach `tenantDatabase`.
-- Existing test-mode Week 1 auth routes (`/api/auth/login`, `/api/auth/me`) continue using in-memory fixtures/JWT claims until Member 4 connects persistent tenant-DB user authentication.
+- Existing test-mode auth routes (`/api/auth/login`, `/api/auth/me`) continue using in-memory fixtures/JWT claims until Member 4 connects persistent tenant-DB user authentication.
+- **Postman Collection (`docs/TenantOS-Phase5-Auth.postman_collection.json`)**:
+  1. Start the backend locally in test mode (`NODE_ENV=test`, `TEST_USER_PASSWORD` set, valid `MASTER_DATABASE_URI` and `JWT_ACCESS_SECRET` in `server/.env`).
+  2. Import `docs/TenantOS-Phase5-Auth.postman_collection.json` into Postman.
+  3. In your local Postman environment (never commit secrets), set `baseUrl=http://localhost:5000`, `testUserPassword` (matching `TEST_USER_PASSWORD`), and `jwtSecret` (matching `JWT_ACCESS_SECRET`, used by `A7` prerequest script to sign a real expired HS256 JWT; alternatively supply `expiredToken`).
+  4. Run the collection in order (`A1`–`A7`, `B1`–`B4`, `D1`–`D3`).
 
 ### Accessing Tenant-Specific Models on `req.tenantConnection`
 
-Models registered on the default/master `mongoose` instance are **not** registered on tenant connections. Always obtain or register tenant models from `req.tenantConnection`:
+Models registered on the default/master `mongoose` instance are **not** registered on tenant connections. Always obtain or register tenant models from `req.tenantConnection` via `getTenantModel`:
 
 ```javascript
 const userSchema = require("../models/User");
+const { getTenantModel } = require("../utils/tenantContext");
 
-const User =
-  req.tenantConnection.models.User ||
-  req.tenantConnection.model("User", userSchema);
+const User = getTenantModel(req, "User", userSchema);
 ```
 
 ## Test Commands (`server/`)
 
-- `npm test` — Offline backend verification suite (`testWeek1Backend.js` + `testTenantDatabase.js`, 25 tests total)
+- `npm test` — Offline backend verification suite (`testWeek1Backend.js`, `testTenantDatabase.js`, `testTenantIsolation.js`, `testBackendReliability.js`, `testAuthTenantIntegration.js`)
 - `npm run test:backend` — Week 1 backend verification suite (14 tests)
 - `npm run test:tenant-db` — Week 2 Phase 2 `tenantDatabase` middleware & route-pipeline tests (11 tests, mocked connection manager)
+- `npm run test:isolation` — Week 2 Phase 3 strict tenant isolation tests (11 tests, mocked connection manager)
+- `npm run test:reliability` — Week 2 Phase 4 error handling & reliability tests (10 tests, mocked connection manager)
+- `npm run test:auth-integration` — Week 2 Phase 5 auth, controller, JWT utility, and tenant integration tests (11 tests, mocked connection manager)
 - `npm run test:connection` — Database connection failure handling
 - `npm run test:auth-fixtures` — Week 1 auth fixtures, bcrypt utilities, and JWT utilities (requires `TEST_USER_PASSWORD`)
-- `npm run test:tenant-connections` / `test:tenants` / `test:tenants-db` / `test:validation` / `test:updates` — Live MongoDB Atlas scripts (require `MASTER_DATABASE_URI`)
+- `npm run test:tenant-connections` / `test:tenant-models` / `test:tenants` / `test:tenants-db` / `test:validation` / `test:updates` — Live MongoDB Atlas scripts (require `MASTER_DATABASE_URI`)
 
 ## Integration Status
 
@@ -139,14 +156,15 @@ const User =
 - Centralized error handling (`errorHandler.js`) covering 503 tenant DB errors and credential log redaction
 - Week 1 auth fixtures and password/JWT utilities
 
-### Tested (Verified in Current Environment)
-- Offline backend & Phase 2 suite (`npm test`): 25/25 passing (14 Week 1 + 11 Phase 2 `tenantDatabase` mocked tests)
+### Tested (Automated — Mocked DB in Current Environment)
+- Offline backend suite (`npm test`): 57/57 passing (Week 1: 14, Phase 2: 11, Phase 3: 11, Phase 4: 10, Phase 5: 11 — mocked `Tenant.findOne` & `getTenantConnection`)
 - Connection failure handling (`npm run test:connection`): passing
 - Auth fixtures & utilities (`npm run test:auth-fixtures`): 11/11 checks passing
 
-### Not Yet Tested in Current Environment
-- Live MongoDB Atlas scripts (`test:tenant-connections`, `test:tenants`, `test:tenants-db`, `test:validation`, `test:updates`) and live end-to-end browser-to-Atlas run (require `MASTER_DATABASE_URI` in `.env`)
+### Not Executed in This Environment
+- Live MongoDB Atlas checks (`test:tenant-connections`, `test:tenant-models`, `test:tenants`, `test:tenants-db`, `test:validation`, `test:updates`) — require Atlas network connectivity and valid `MASTER_DATABASE_URI`.
+- Interactive Postman GUI collection run (`docs/TenantOS-Phase5-Auth.postman_collection.json`) — prepared for manual local execution against `http://localhost:5000`.
 
-### Deferred / Remaining Week 2 Integration
-- Persistent tenant-specific `User` authentication on `/api/auth/login` (Member 4, using `req.tenantConnection`)
+### Pending Integration (Member 4 / Next Phase)
+- Persistent tenant-specific `User` authentication on `/api/auth/login` and active-membership DB lookup using `req.tenantConnection` + `getTenantModel`
 - Tenant-specific business models/routes and RBAC permission enforcement

@@ -1,0 +1,446 @@
+{
+  "info": {
+    "name": "TenantOS — Week 2 Phase 5 Auth & Tenant Isolation",
+    "description": "Manual Postman test collection for TenantOS backend authentication, cross-tenant protection, and regression verification. Set baseUrl=http://localhost:5000, testUserPassword, and jwtSecret (matching your local server .env JWT_ACCESS_SECRET) in your local Postman environment before running. Never commit real passwords or secrets.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000" },
+    { "key": "testUserPassword", "value": "" },
+    { "key": "jwtSecret", "value": "" },
+    { "key": "acmeToken", "value": "" },
+    { "key": "globexToken", "value": "" },
+    { "key": "expiredToken", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Group A — Authentication",
+      "item": [
+        {
+          "name": "A1. Login Acme Admin (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.test('Login succeeded', () => pm.expect(json.success).to.eql(true));",
+                  "pm.test('Acme user returned without passwordHash', () => {",
+                  "  pm.expect(json.data.user.email).to.eql('admin@acme.com');",
+                  "  pm.expect(json.data.user).to.not.have.property('passwordHash');",
+                  "});",
+                  "pm.test('Access token returned', () => pm.expect(json.data.accessToken).to.be.a('string').and.not.be.empty);",
+                  "pm.collectionVariables.set('acmeToken', json.data.accessToken);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Tenant-Host", "value": "acme.localhost" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@acme.com\",\n  \"password\": \"{{testUserPassword}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "A2. Login Globex Admin (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.test('Login succeeded', () => pm.expect(json.success).to.eql(true));",
+                  "pm.test('Globex user returned without passwordHash', () => {",
+                  "  pm.expect(json.data.user.email).to.eql('admin@globex.com');",
+                  "  pm.expect(json.data.user).to.not.have.property('passwordHash');",
+                  "});",
+                  "pm.test('Access token returned', () => pm.expect(json.data.accessToken).to.be.a('string').and.not.be.empty);",
+                  "pm.collectionVariables.set('globexToken', json.data.accessToken);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Tenant-Host", "value": "globex.localhost" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@globex.com\",\n  \"password\": \"{{testUserPassword}}\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "A3. Get Current User — Acme Valid Token (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.test('Success true and Acme tenant matched', () => {",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.user.tenantId).to.eql('tenant_acme');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Tenant-Host", "value": "acme.localhost" },
+              { "key": "Authorization", "value": "Bearer {{acmeToken}}" }
+            ],
+            "url": "{{baseUrl}}/api/auth/me"
+          }
+        },
+        {
+          "name": "A4. Get Current User — Globex Valid Token (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.test('Success true and Globex tenant matched', () => {",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.user.tenantId).to.eql('tenant_globex');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Tenant-Host", "value": "globex.localhost" },
+              { "key": "Authorization", "value": "Bearer {{globexToken}}" }
+            ],
+            "url": "{{baseUrl}}/api/auth/me"
+          }
+        },
+        {
+          "name": "A5. Get Current User — Missing Token (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 401', () => pm.response.to.have.status(401));",
+                  "const json = pm.response.json();",
+                  "pm.test('AUTH_TOKEN_MISSING returned', () => {",
+                  "  pm.expect(json.success).to.eql(false);",
+                  "  pm.expect(json.code).to.eql('AUTH_TOKEN_MISSING');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Tenant-Host", "value": "acme.localhost" }
+            ],
+            "url": "{{baseUrl}}/api/auth/me"
+          }
+        },
+        {
+          "name": "A6. Get Current User — Invalid Token (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 401', () => pm.response.to.have.status(401));",
+                  "const json = pm.response.json();",
+                  "pm.test('INVALID_TOKEN returned', () => {",
+                  "  pm.expect(json.success).to.eql(false);",
+                  "  pm.expect(json.code).to.eql('INVALID_TOKEN');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Tenant-Host", "value": "acme.localhost" },
+              { "key": "Authorization", "value": "Bearer invalid.jwt.token" }
+            ],
+            "url": "{{baseUrl}}/api/auth/me"
+          }
+        },
+        {
+          "name": "A7. Get Current User — Expired Token (401)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "exec": [
+                  "const secret = pm.environment.get('jwtSecret') || pm.collectionVariables.get('jwtSecret');",
+                  "const existingExpired = pm.environment.get('expiredToken') || pm.collectionVariables.get('expiredToken');",
+                  "if (secret) {",
+                  "  const b64url = (wordArray) => CryptoJS.enc.Base64.stringify(wordArray).replace(/=+$/, '').replace(/\\+/g, '-').replace(/\\//g, '_');",
+                  "  const header = b64url(CryptoJS.enc.Utf8.parse(JSON.stringify({ alg: 'HS256', typ: 'JWT' })));",
+                  "  const now = Math.floor(Date.now() / 1000);",
+                  "  const payload = b64url(CryptoJS.enc.Utf8.parse(JSON.stringify({ sub: 'test_acme_admin', tenantId: 'tenant_acme', role: 'admin', iss: 'tenantos', iat: now - 120, exp: now - 60 })));",
+                  "  const signature = b64url(CryptoJS.HmacSHA256(header + '.' + payload, secret));",
+                  "  pm.collectionVariables.set('expiredToken', header + '.' + payload + '.' + signature);",
+                  "} else if (!existingExpired) {",
+                  "  pm.collectionVariables.set('expiredToken', '');",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Expired token was provided or generated via local jwtSecret', () => {",
+                  "  const token = pm.environment.get('expiredToken') || pm.collectionVariables.get('expiredToken');",
+                  "  pm.expect(token, 'Set jwtSecret or expiredToken in local Postman env before running A7').to.be.a('string').and.not.be.empty;",
+                  "});",
+                  "pm.test('Status is 401', () => pm.response.to.have.status(401));",
+                  "const json = pm.response.json();",
+                  "pm.test('INVALID_TOKEN returned for expired JWT', () => {",
+                  "  pm.expect(json.success).to.eql(false);",
+                  "  pm.expect(json.code).to.eql('INVALID_TOKEN');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Tenant-Host", "value": "acme.localhost" },
+              { "key": "Authorization", "value": "Bearer {{expiredToken}}" }
+            ],
+            "url": "{{baseUrl}}/api/auth/me"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Group B — Cross-Tenant Protection",
+      "item": [
+        {
+          "name": "B1. Acme Token + Globex Host (403 TENANT_MISMATCH)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 403', () => pm.response.to.have.status(403));",
+                  "const json = pm.response.json();",
+                  "pm.test('TENANT_MISMATCH returned', () => {",
+                  "  pm.expect(json.success).to.eql(false);",
+                  "  pm.expect(json.code).to.eql('TENANT_MISMATCH');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Tenant-Host", "value": "globex.localhost" },
+              { "key": "Authorization", "value": "Bearer {{acmeToken}}" }
+            ],
+            "url": "{{baseUrl}}/api/auth/me"
+          }
+        },
+        {
+          "name": "B2. Globex Token + Acme Host (403 TENANT_MISMATCH)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 403', () => pm.response.to.have.status(403));",
+                  "const json = pm.response.json();",
+                  "pm.test('TENANT_MISMATCH returned', () => {",
+                  "  pm.expect(json.success).to.eql(false);",
+                  "  pm.expect(json.code).to.eql('TENANT_MISMATCH');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Tenant-Host", "value": "acme.localhost" },
+              { "key": "Authorization", "value": "Bearer {{globexToken}}" }
+            ],
+            "url": "{{baseUrl}}/api/auth/me"
+          }
+        },
+        {
+          "name": "B3. Attempt Tenant Override via Body tenantId (Stays Acme)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.test('Authenticated user remains Acme', () => {",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.user.email).to.eql('admin@acme.com');",
+                  "  const payload = JSON.parse(atob(json.data.accessToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));",
+                  "  pm.expect(payload.tenantId).to.eql('tenant_acme');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "X-Tenant-Host", "value": "acme.localhost" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@acme.com\",\n  \"password\": \"{{testUserPassword}}\",\n  \"tenantId\": \"tenant_globex\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "B4. Attempt Tenant Override via Query & Header (Stays Acme)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.test('Resolved tenant stays Acme', () => {",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.user.tenantId).to.eql('tenant_acme');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Tenant-Host", "value": "acme.localhost" },
+              { "key": "X-Tenant-Id", "value": "tenant_globex" },
+              { "key": "Authorization", "value": "Bearer {{acmeToken}}" }
+            ],
+            "url": "{{baseUrl}}/api/auth/me?tenantId=tenant_globex"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Group D — Regression",
+      "item": [
+        {
+          "name": "D1. Public Health Check (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.test('Health check passes', () => pm.expect(json.success).to.eql(true));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/health"
+          }
+        },
+        {
+          "name": "D2. Public Tenant Resolve — Acme (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 200', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "pm.test('Acme resolved without internal databaseName', () => {",
+                  "  pm.expect(json.success).to.eql(true);",
+                  "  pm.expect(json.data.tenantId).to.eql('tenant_acme');",
+                  "  pm.expect(json.data).to.not.have.property('databaseName');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Tenant-Host", "value": "acme.localhost" }
+            ],
+            "url": "{{baseUrl}}/api/tenant/resolve"
+          }
+        },
+        {
+          "name": "D3. Public Tenant Resolve — Unknown (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status is 404', () => pm.response.to.have.status(404));",
+                  "const json = pm.response.json();",
+                  "pm.test('Unknown tenant error returned', () => {",
+                  "  pm.expect(json.success).to.eql(false);",
+                  "  pm.expect(json.message).to.eql('Tenant not found');",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "X-Tenant-Host", "value": "unknown.localhost" }
+            ],
+            "url": "{{baseUrl}}/api/tenant/resolve"
+          }
+        }
+      ]
+    }
+  ]
+}
