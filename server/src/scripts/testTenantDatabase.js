@@ -21,6 +21,7 @@ const { tenantResolver } = require("../middleware/tenantResolver");
 const { tenantDatabase } = require("../middleware/tenantDatabase");
 const authMiddleware = require("../middleware/authMiddleware");
 const errorHandler = require("../middleware/errorHandler");
+const { hashPassword } = require("../utils/password");
 const { generateAccessToken } = require("../utils/token");
 const { app } = require("../server");
 
@@ -137,10 +138,22 @@ describe(
         let globexConnection;
 
         let connectionCalls;
+        let hashedTestPassword;
+
+        const attachMockUsers = (conn, users) => {
+            const TenantUser = conn.models.User || conn.model("User", userSchema);
+            TenantUser.findOne = (query = {}) => ({
+                select: async () => users.find((u) => u.email === query.email) || null
+            });
+            TenantUser.findById = (id) => ({
+                select: async () => users.find((u) => String(u._id) === String(id)) || null
+            });
+        };
 
         before(async () => {
             process.env.TEST_USER_PASSWORD =
                 originalTestPassword || crypto.randomBytes(16).toString("hex");
+            hashedTestPassword = await hashPassword(process.env.TEST_USER_PASSWORD);
 
             await new Promise((resolve) => {
                 appServer = app.listen(0, "127.0.0.1", () => {
@@ -262,6 +275,28 @@ describe(
                 value: "tenantos_globex",
                 configurable: true
             });
+
+            attachMockUsers(acmeConnection, [
+                {
+                    _id: "675b00000000000000000101",
+                    name: "Acme Admin",
+                    email: "admin@acme.com",
+                    passwordHash: hashedTestPassword,
+                    role: "admin",
+                    status: "active"
+                }
+            ]);
+
+            attachMockUsers(globexConnection, [
+                {
+                    _id: "675b00000000000000000201",
+                    name: "Globex Admin",
+                    email: "admin@globex.com",
+                    passwordHash: hashedTestPassword,
+                    role: "admin",
+                    status: "active"
+                }
+            ]);
 
             Tenant.findOne = (query) => ({
                 select: () => ({
@@ -730,6 +765,7 @@ describe(
 
                         assert.deepEqual(res.body, {
                             success: false,
+                            code: "TENANT_DATABASE_UNAVAILABLE",
                             message: "Tenant database is temporarily unavailable"
                         });
 
@@ -743,7 +779,7 @@ describe(
                 );
 
                 it(
-                    "preserves existing auth routes behavior",
+                    "executes persistent tenant DB auth routes with JWT-before-DB ordering on /me",
                     async () => {
                         const loginRes = await requestJson(
                             appBaseUrl,
@@ -764,6 +800,7 @@ describe(
                         );
 
                         assert.equal(loginRes.status, 200);
+                        assert.equal(connectionCalls.length, 1);
 
                         assert.equal(
                             typeof loginRes.body.data.accessToken,
@@ -782,13 +819,27 @@ describe(
                         );
 
                         assert.equal(meRes.status, 200);
+                        assert.equal(connectionCalls.length, 2);
 
                         assert.equal(
                             meRes.body.data.user.tenantId,
                             "tenant_acme"
                         );
 
-                        assert.equal(connectionCalls.length, 0);
+                        const crossMeRes = await requestJson(
+                            appBaseUrl,
+                            "/api/auth/me",
+                            {
+                                headers: {
+                                    "X-Tenant-Host": "globex.localhost",
+                                    Authorization: `Bearer ${loginRes.body.data.accessToken}`
+                                }
+                            }
+                        );
+
+                        assert.equal(crossMeRes.status, 403);
+                        assert.equal(crossMeRes.body.code, "TENANT_MISMATCH");
+                        assert.equal(connectionCalls.length, 2);
                     }
                 );
             }

@@ -583,6 +583,7 @@ describe("Week 2 Phase 3: Strict Tenant Isolation", () => {
             assert.equal(failRes.status, 503);
             assert.deepEqual(failRes.body, {
                 success: false,
+                code: "TENANT_DATABASE_UNAVAILABLE",
                 message: "Tenant database is temporarily unavailable"
             });
             assert.equal(controllerExecuted, false);
