@@ -1,10 +1,34 @@
 import { createContext, useCallback, useEffect, useState } from "react";
 import getTenantHostname from "../utils/getTenantHostname";
 import { resolveTenant } from "../services/tenantService";
+import { sanitizeHexColor } from "../utils/branding";
 
 const TenantContext = createContext(null);
 
 export default TenantContext;
+
+function applyDocumentBranding(tenant) {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  if (!tenant) {
+    root.style.removeProperty("--tenant-primary");
+    root.style.removeProperty("--tenant-secondary");
+    document.title = "TenantOS";
+    return;
+  }
+
+  root.style.setProperty(
+    "--tenant-primary",
+    sanitizeHexColor(tenant.branding?.primaryColor, "#2563EB")
+  );
+  root.style.setProperty(
+    "--tenant-secondary",
+    sanitizeHexColor(tenant.branding?.secondaryColor, "#F8FAFC")
+  );
+  document.title = tenant.companyName
+    ? `${tenant.companyName} — TenantOS`
+    : "TenantOS";
+}
 
 function classifyResolutionError(err) {
   const status = err.response?.status;
@@ -73,7 +97,7 @@ export function TenantProvider({ children }) {
         setError("No tenant found for this website.");
         setErrorType("invalid_host");
         setLoading(false);
-        document.title = "TenantOS";
+        applyDocumentBranding(null);
         return;
       }
 
@@ -85,23 +109,21 @@ export function TenantProvider({ children }) {
           setTenant(null);
           setError(result.message || "Tenant not found.");
           setErrorType("not_found");
-          document.title = "TenantOS";
+          applyDocumentBranding(null);
           return;
         }
 
         setTenant(result.data);
         setError("");
         setErrorType(null);
-        document.title = result.data.companyName
-          ? `${result.data.companyName} — TenantOS`
-          : "TenantOS";
+        applyDocumentBranding(result.data);
       } catch (err) {
         if (cancelled) return;
         const classified = classifyResolutionError(err);
         setTenant(null);
         setError(classified.message);
         setErrorType(classified.errorType);
-        document.title = "TenantOS";
+        applyDocumentBranding(null);
       } finally {
         if (!cancelled) {
           setLoading(false);
