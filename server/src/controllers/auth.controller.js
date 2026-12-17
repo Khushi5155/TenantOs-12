@@ -6,6 +6,29 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const login = async (req, res, next) => {
     try {
+        if (
+            !req.tenant ||
+            typeof req.tenant !== "object" ||
+            typeof req.tenant.tenantId !== "string" ||
+            !req.tenant.tenantId.trim()
+        ) {
+            return res.status(400).json({
+                success: false,
+                code: "TENANT_CONTEXT_MISSING",
+                message: "Tenant context is required"
+            });
+        }
+
+        if (req.tenant.status !== "active") {
+            return res.status(403).json({
+                success: false,
+                code: "TENANT_INACTIVE",
+                message: "This organization is currently unavailable"
+            });
+        }
+
+        const resolvedTenantId = req.tenant.tenantId.trim();
+
         const { email, password } = req.body || {};
 
         if (
@@ -69,7 +92,7 @@ const login = async (req, res, next) => {
 
         const accessToken = generateAccessToken({
             id: user._id,
-            tenantId: req.tenant.tenantId,
+            tenantId: resolvedTenantId,
             role: user.role
         });
 
