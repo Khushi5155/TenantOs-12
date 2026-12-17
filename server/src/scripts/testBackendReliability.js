@@ -250,6 +250,7 @@ describe("Week 2 Phase 4: Backend Error Handling & Reliability", () => {
             assert.equal(unknownRes.status, 404);
             assert.deepEqual(unknownRes.body, {
                 success: false,
+                code: "TENANT_NOT_FOUND",
                 message: "Tenant not found"
             });
             assert.equal(controllerExecuted, false);
@@ -260,6 +261,7 @@ describe("Week 2 Phase 4: Backend Error Handling & Reliability", () => {
             assert.equal(inactiveRes.status, 403);
             assert.deepEqual(inactiveRes.body, {
                 success: false,
+                code: "TENANT_INACTIVE",
                 message: "This organization is currently unavailable"
             });
             assert.equal(controllerExecuted, false);
@@ -270,6 +272,7 @@ describe("Week 2 Phase 4: Backend Error Handling & Reliability", () => {
             assert.equal(missingRes.status, 400);
             assert.deepEqual(missingRes.body, {
                 success: false,
+                code: "TENANT_CONTEXT_MISSING",
                 message: "Tenant context is required"
             });
             assert.equal(controllerExecuted, false);
@@ -283,6 +286,7 @@ describe("Week 2 Phase 4: Backend Error Handling & Reliability", () => {
                 assert.equal(badConfigRes.status, 400);
                 assert.deepEqual(badConfigRes.body, {
                     success: false,
+                    code: "INVALID_TENANT_CONFIGURATION",
                     message: "Invalid tenant configuration"
                 });
                 assert.equal(controllerExecuted, false);
@@ -318,6 +322,7 @@ describe("Week 2 Phase 4: Backend Error Handling & Reliability", () => {
             assert.equal(res.status, 503);
             assert.deepEqual(res.body, {
                 success: false,
+                code: "TENANT_DATABASE_UNAVAILABLE",
                 message: "Tenant database is temporarily unavailable"
             });
             assert.equal(controllerExecuted, false);
@@ -353,6 +358,7 @@ describe("Week 2 Phase 4: Backend Error Handling & Reliability", () => {
                 assert.equal(res.status, 503);
                 assert.deepEqual(res.body, {
                     success: false,
+                    code: "TENANT_DATABASE_TIMEOUT",
                     message: "Tenant database request timed out. Please try again"
                 });
                 assert.equal(JSON.stringify(res.body).includes("10000"), false);
@@ -469,6 +475,7 @@ describe("Week 2 Phase 4: Backend Error Handling & Reliability", () => {
             assert.equal(res.status, 500);
             assert.deepEqual(res.body, {
                 success: false,
+                code: "INTERNAL_ERROR",
                 message: "Internal server error"
             });
             assert.equal(JSON.stringify(res.body).includes("internal-host-09"), false);
@@ -521,10 +528,15 @@ describe("Week 2 Phase 4: Backend Error Handling & Reliability", () => {
 
             const out = JSON.parse(stdout.trim());
             assert.equal(out.boom.status, 500);
-            assert.deepEqual(out.boom.body, { success: false, message: "Internal server error" });
+            assert.deepEqual(out.boom.body, {
+                success: false,
+                code: "INTERNAL_ERROR",
+                message: "Internal server error"
+            });
             assert.equal(out.timeout.status, 503);
             assert.deepEqual(out.timeout.body, {
                 success: false,
+                code: "DATABASE_TIMEOUT",
                 message: "Database request timed out. Please try again"
             });
             assert.equal(out.logs.includes("INTERNAL_SENSITIVE_CLUSTER_MSG"), false);

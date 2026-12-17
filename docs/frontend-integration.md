@@ -80,19 +80,14 @@ Request body:
   "password": "<test-password>"
 }
 
-The backend validates credentials and returns
+The backend validates credentials against the resolved tenant's persistent `User` collection and returns
 user information and a JWT access token.
+`GET /api/auth/me` is used by the frontend dashboard on mount to validate active server-side session membership.
 
-### Authentication Limitations
+### Authentication Notes
 
-Week 1 authentication uses temporary
-tenant-specific in-memory test fixtures.
-
-Persistent MongoDB user authentication
-is deferred to a later implementation phase.
-
-Test authentication must not be enabled
-in production.
+Authentication integrates with Member 4's per-tenant MongoDB `User` model (`tenantos_acme` and `tenantos_globex`). Local admin users can be seeded into tenant databases using `server/src/scripts/createAdminUsers.js` (`TENANTOS_SETUP_PASSWORD`).
+Legacy in-memory fixtures (`server/src/fixtures/testUsers.js`) remain isolated to unit-level fixture tests only.
 
 ## 6. Local Development Setup
 
@@ -169,14 +164,13 @@ TEST_USER_PASSWORD environment variable.
   backend authorization.
 - Environment files must not be committed.
 
-## 10. Pending Implementation
+## 10. Pending Implementation (Next Phases)
 
-- Persistent tenant user authentication
-- User management
-- Dynamic RBAC and permissions
-- Workspace branding management
-- Live API usage analytics
-- Stripe billing integration
+- Self-service user management and invitations (Week 3)
+- Dynamic RBAC and granular permissions (Week 3)
+- Workspace branding customization UI (Week 3)
+- Live API usage analytics (Week 3–4)
+- Stripe billing integration (Week 4)
 
 ## 11. Contribution
 

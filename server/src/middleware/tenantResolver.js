@@ -70,9 +70,11 @@ const extractTenantSubdomain = (rawHostname) => {
     }
 
     const subdomain = hostname.slice(0, -(matchedDomain.length + 1));
+    const reservedSubdomains = new Set(["www", "app", "api"]);
 
     if (
         subdomain.includes(".") ||
+        reservedSubdomains.has(subdomain) ||
         !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(subdomain) ||
         subdomain.length > 63
     ) {

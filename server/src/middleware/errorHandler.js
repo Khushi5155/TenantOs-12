@@ -44,7 +44,15 @@ const ERROR_MESSAGES = {
     DATABASE_UNAVAILABLE: "Database service temporarily unavailable",
     DATABASE_TIMEOUT: "Database request timed out. Please try again",
     ROUTE_NOT_FOUND: "Route not found",
-    CORS_ORIGIN_DENIED: "Origin not allowed by CORS"
+    CORS_ORIGIN_DENIED: "Origin not allowed by CORS",
+    VALIDATION_ERROR: "Invalid request payload",
+    AUTHENTICATION_REQUIRED: "Authentication is required",
+    AUTH_TOKEN_MISSING: "Authentication token is required",
+    INVALID_TOKEN: "Invalid or expired authentication token",
+    INVALID_CREDENTIALS: "Invalid email or password",
+    USER_NOT_FOUND: "User account is unavailable",
+    USER_INACTIVE: "This account is inactive",
+    RATE_LIMIT_EXCEEDED: "Too many login attempts. Please try again later"
 };
 
 const isTimeoutError = (err) => {
@@ -163,6 +171,7 @@ const errorHandler = (err, req, res, next) => {
 
     return res.status(statusCode).json({
         success: false,
+        code,
         message
     });
 };

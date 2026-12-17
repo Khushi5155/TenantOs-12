@@ -1,33 +1,43 @@
 const { comparePassword } = require("../utils/password");
 const { generateAccessToken } = require("../utils/token");
+const { getTenantModel } = require("../utils/tenantContext");
 const UserSchema = require("../models/User");
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+const validateActiveTenant = (req, res) => {
+    if (
+        !req.tenant ||
+        typeof req.tenant !== "object" ||
+        typeof req.tenant.tenantId !== "string" ||
+        !req.tenant.tenantId.trim()
+    ) {
+        res.status(400).json({
+            success: false,
+            code: "TENANT_CONTEXT_MISSING",
+            message: "Tenant context is required"
+        });
+        return null;
+    }
+
+    if (req.tenant.status !== "active") {
+        res.status(403).json({
+            success: false,
+            code: "TENANT_INACTIVE",
+            message: "This organization is currently unavailable"
+        });
+        return null;
+    }
+
+    return req.tenant.tenantId.trim();
+};
+
 const login = async (req, res, next) => {
     try {
-        if (
-            !req.tenant ||
-            typeof req.tenant !== "object" ||
-            typeof req.tenant.tenantId !== "string" ||
-            !req.tenant.tenantId.trim()
-        ) {
-            return res.status(400).json({
-                success: false,
-                code: "TENANT_CONTEXT_MISSING",
-                message: "Tenant context is required"
-            });
+        const resolvedTenantId = validateActiveTenant(req, res);
+        if (!resolvedTenantId) {
+            return;
         }
-
-        if (req.tenant.status !== "active") {
-            return res.status(403).json({
-                success: false,
-                code: "TENANT_INACTIVE",
-                message: "This organization is currently unavailable"
-            });
-        }
-
-        const resolvedTenantId = req.tenant.tenantId.trim();
 
         const { email, password } = req.body || {};
 
@@ -47,14 +57,13 @@ const login = async (req, res, next) => {
         if (!req.tenantConnection) {
             return res.status(503).json({
                 success: false,
-                code: "TENANT_DATABASE_UNAVAILABLE",
-                message: "Tenant database is unavailable"
+                code: "TENANT_DB_CONTEXT_MISSING",
+                message: "Tenant database context is required"
             });
         }
 
-        // Get the User model from the current tenant database.
-        const User = req.tenantConnection.models.User ||
-            req.tenantConnection.model("User", UserSchema);
+        // Resolve the User model strictly from the tenant database context.
+        const User = getTenantModel(req, "User", UserSchema);
 
         // Find user only inside the resolved tenant database.
         const user = await User.findOne({
@@ -117,10 +126,45 @@ const login = async (req, res, next) => {
 
 const getCurrentUser = async (req, res, next) => {
     try {
-        const User = req.tenantConnection.models.User ||
-            req.tenantConnection.model("User", UserSchema);
+        const resolvedTenantId = validateActiveTenant(req, res);
+        if (!resolvedTenantId) {
+            return;
+        }
 
-        const user = await User.findById(req.user.userId)
+        if (
+            !req.user ||
+            typeof req.user !== "object" ||
+            typeof req.user.userId !== "string" ||
+            !req.user.userId.trim() ||
+            typeof req.user.tenantId !== "string" ||
+            !req.user.tenantId.trim()
+        ) {
+            return res.status(401).json({
+                success: false,
+                code: "AUTHENTICATION_REQUIRED",
+                message: "Authentication is required"
+            });
+        }
+
+        if (req.user.tenantId.trim() !== resolvedTenantId) {
+            return res.status(403).json({
+                success: false,
+                code: "TENANT_MISMATCH",
+                message: "Token does not belong to this tenant"
+            });
+        }
+
+        if (!req.tenantConnection) {
+            return res.status(503).json({
+                success: false,
+                code: "TENANT_DB_CONTEXT_MISSING",
+                message: "Tenant database context is required"
+            });
+        }
+
+        const User = getTenantModel(req, "User", UserSchema);
+
+        const user = await User.findById(req.user.userId.trim())
             .select("name email role status");
 
         if (!user || user.status !== "active") {
@@ -140,7 +184,7 @@ const getCurrentUser = async (req, res, next) => {
                     name: user.name,
                     email: user.email,
                     role: user.role,
-                    tenantId: req.user.tenantId
+                    tenantId: resolvedTenantId
                 }
             }
         });

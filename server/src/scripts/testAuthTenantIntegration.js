@@ -30,6 +30,7 @@ const {
     generateAccessToken,
     verifyAccessToken
 } = require("../utils/token");
+const { hashPassword } = require("../utils/password");
 const { app } = require("../server");
 
 const createFixtures = () => ({
@@ -141,16 +142,28 @@ describe("Week 2 Phase 5: Authentication Integration & Tenant Isolation", () => 
     let protectedBaseUrl;
 
     let ephemeralPassword;
+    let hashedPassword;
     let acmeConnection;
     let globexConnection;
     let dbAcquisitionCount;
     let controllerExecuted;
     let executionOrder;
 
+    const attachMockUsers = (conn, users) => {
+        const TenantUser = conn.models.User || conn.model("User", UserSchema);
+        TenantUser.findOne = (query = {}) => ({
+            select: async () => users.find((u) => u.email === query.email) || null
+        });
+        TenantUser.findById = (id) => ({
+            select: async () => users.find((u) => String(u._id) === String(id)) || null
+        });
+    };
+
     before(async () => {
         ephemeralPassword =
             originalTestPassword || crypto.randomBytes(16).toString("hex");
         process.env.TEST_USER_PASSWORD = ephemeralPassword;
+        hashedPassword = await hashPassword(ephemeralPassword);
 
         await new Promise((resolve) => {
             appServer = app.listen(0, "127.0.0.1", () => {
@@ -239,6 +252,28 @@ describe("Week 2 Phase 5: Authentication Integration & Tenant Isolation", () => 
 
         acmeConnection = createMockConnection("tenantos_acme", 1);
         globexConnection = createMockConnection("tenantos_globex", 1);
+
+        attachMockUsers(acmeConnection, [
+            {
+                _id: "675b00000000000000000101",
+                name: "Acme Admin",
+                email: "admin@acme.com",
+                passwordHash: hashedPassword,
+                role: "admin",
+                status: "active"
+            }
+        ]);
+
+        attachMockUsers(globexConnection, [
+            {
+                _id: "675b00000000000000000201",
+                name: "Globex Admin",
+                email: "admin@globex.com",
+                passwordHash: hashedPassword,
+                role: "admin",
+                status: "active"
+            }
+        ]);
 
         Tenant.findOne = (query) => ({
             select: () => ({
@@ -451,27 +486,31 @@ describe("Week 2 Phase 5: Authentication Integration & Tenant Isolation", () => 
     });
 
     describe("Group B — Controller Defensive Checks", () => {
-        it("validates getCurrentUser defensive error codes and valid 200 response", () => {
+        it("validates getCurrentUser defensive error codes and valid 200 response", async () => {
             const acmeTenant = createFixtures().acme;
             const validUser = {
-                userId: "test_acme_admin",
+                userId: "675b00000000000000000101",
                 tenantId: "tenant_acme",
                 role: "admin"
+            };
+            const throwNext = (err) => {
+                throw err;
             };
 
             // 1. Missing or invalid tenant context -> 400 TENANT_CONTEXT_MISSING
             for (const badTenant of [undefined, null, {}, { tenantId: "   ", status: "active" }]) {
                 const res = makeMockRes();
-                getCurrentUser({ tenant: badTenant, user: validUser }, res);
+                await getCurrentUser({ tenant: badTenant, user: validUser }, res, throwNext);
                 assert.equal(res.state.statusCode, 400);
                 assert.equal(res.state.payload.code, "TENANT_CONTEXT_MISSING");
             }
 
             // 2. Inactive tenant -> 403 TENANT_INACTIVE
             const inactiveRes = makeMockRes();
-            getCurrentUser(
+            await getCurrentUser(
                 { tenant: { ...acmeTenant, status: "inactive" }, user: validUser },
-                inactiveRes
+                inactiveRes,
+                throwNext
             );
             assert.equal(inactiveRes.state.statusCode, 403);
             assert.equal(inactiveRes.state.payload.code, "TENANT_INACTIVE");
@@ -482,39 +521,56 @@ describe("Week 2 Phase 5: Authentication Integration & Tenant Isolation", () => 
                 null,
                 {},
                 { userId: "   ", tenantId: "tenant_acme" },
-                { userId: "test_acme_admin", tenantId: "   " },
+                { userId: "675b00000000000000000101", tenantId: "   " },
                 { userId: 123, tenantId: "tenant_acme" }
             ]) {
                 const res = makeMockRes();
-                getCurrentUser({ tenant: acmeTenant, user: badUser }, res);
+                await getCurrentUser({ tenant: acmeTenant, user: badUser }, res, throwNext);
                 assert.equal(res.state.statusCode, 401);
                 assert.equal(res.state.payload.code, "AUTHENTICATION_REQUIRED");
             }
 
             // 4. Cross-tenant req.user -> 403 TENANT_MISMATCH
             const mismatchRes = makeMockRes();
-            getCurrentUser(
+            await getCurrentUser(
                 {
                     tenant: acmeTenant,
-                    user: { userId: "test_globex_admin", tenantId: "tenant_globex", role: "admin" }
+                    user: { userId: "675b00000000000000000201", tenantId: "tenant_globex", role: "admin" }
                 },
-                mismatchRes
+                mismatchRes,
+                throwNext
             );
             assert.equal(mismatchRes.state.statusCode, 403);
             assert.equal(mismatchRes.state.payload.code, "TENANT_MISMATCH");
 
-            // 5. Valid user & tenant -> 200
+            // 5. Missing tenant database connection -> 503 TENANT_DB_CONTEXT_MISSING
+            const missingDbRes = makeMockRes();
+            await getCurrentUser(
+                { tenant: acmeTenant, user: validUser },
+                missingDbRes,
+                throwNext
+            );
+            assert.equal(missingDbRes.state.statusCode, 503);
+            assert.equal(missingDbRes.state.payload.code, "TENANT_DB_CONTEXT_MISSING");
+
+            // 6. Valid user & tenant + active tenant DB record -> 200
             const okRes = makeMockRes();
-            getCurrentUser({ tenant: acmeTenant, user: validUser }, okRes);
+            await getCurrentUser(
+                { tenant: acmeTenant, user: validUser, tenantConnection: acmeConnection },
+                okRes,
+                throwNext
+            );
             assert.equal(okRes.state.statusCode, 200);
             assert.deepEqual(okRes.state.payload, {
                 success: true,
                 message: "Authenticated user",
                 data: {
                     user: {
-                        id: "test_acme_admin",
-                        tenantId: "tenant_acme",
-                        role: "admin"
+                        id: "675b00000000000000000101",
+                        name: "Acme Admin",
+                        email: "admin@acme.com",
+                        role: "admin",
+                        tenantId: "tenant_acme"
                     }
                 }
             });

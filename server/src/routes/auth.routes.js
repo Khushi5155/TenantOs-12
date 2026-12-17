@@ -9,22 +9,25 @@ const {
     getCurrentUser
 } = require("../controllers/auth.controller");
 
+const { loginRateLimiter } = require("../middleware/rateLimiter");
+
 const router = express.Router();
 
-// Public login route.
+// Public login route (tenant DB required to verify persistent user credentials).
 router.post(
     "/login",
     tenantResolver,
+    loginRateLimiter,
     tenantDatabase,
     login
 );
 
-// Protected current-user route.
+// Protected current-user route (verify JWT and tenant match before acquiring DB connection).
 router.get(
     "/me",
     tenantResolver,
-    tenantDatabase,
     authMiddleware,
+    tenantDatabase,
     getCurrentUser
 );
 

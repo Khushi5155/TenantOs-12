@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Layers, LayoutDashboard, Users, ShieldCheck, FolderKanban, CreditCard, Settings, LogOut, ArrowUpRight, Building2, Fingerprint, Globe, Menu, X, Activity, Clock, Palette, ChevronRight } from 'lucide-react';
 import { useTenant } from '../hooks/useTenant';
+import { fetchCurrentUser } from '../services/tenantService';
+import getTenantHostname from '../utils/getTenantHostname';
 import { sanitizeHexColor, getSafeLogoUrl } from '../utils/branding';
 import '../styles/Dashboard.css';
 
@@ -12,12 +14,14 @@ function readSession(tenant) {
   try {
     const token = sessionStorage.getItem('accessToken');
     const user = JSON.parse(sessionStorage.getItem('user'));
+    const storedTenantId = sessionStorage.getItem('tenantId');
     if (!token || !user || typeof user !== 'object') return null;
+    if (storedTenantId && tenant?.tenantId && String(storedTenantId) !== String(tenant.tenantId)) return null;
     const payload = token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
     const claims = JSON.parse(atob(payload.padEnd(Math.ceil(payload.length/4)*4,'=')));
     if (!Number.isFinite(claims.exp) || claims.exp*1000 <= Date.now()) return null;
     if (claims.tenantId && tenant?.tenantId && String(claims.tenantId) !== String(tenant.tenantId)) return null;
-    return {user, expiry: claims.exp*1000};
+    return {user, token, expiry: claims.exp*1000};
   } catch { return null; }
 }
 function clearSession() { ['user','accessToken','tenantId'].forEach(key => sessionStorage.removeItem(key)); }
@@ -30,6 +34,8 @@ export default function Dashboard() {
   const [profileOpen,setProfileOpen] = useState(false);
   const session = readSession(tenant);
   const expiry = session?.expiry;
+  const sessionToken = session?.token;
+  const resolvedTenantId = tenant?.tenantId;
   useEffect(() => {
     if (!expiry) { clearSession(); return; }
     const expire = () => { clearSession(); navigate('/login',{replace:true}); };
@@ -38,6 +44,21 @@ export default function Dashboard() {
     window.addEventListener('focus',check);
     return () => { window.clearInterval(timer); window.removeEventListener('focus',check); };
   },[expiry,navigate]);
+  useEffect(() => {
+    if (!sessionToken || !resolvedTenantId) return;
+    const hostname = getTenantHostname();
+    if (!hostname) return;
+    let cancelled = false;
+    fetchCurrentUser({ token: sessionToken, hostname }).catch((err) => {
+      if (cancelled) return;
+      const status = err?.response?.status;
+      if (status === 401 || status === 403) {
+        clearSession();
+        navigate('/login', { replace: true });
+      }
+    });
+    return () => { cancelled = true; };
+  }, [sessionToken, resolvedTenantId, navigate]);
   useEffect(() => {
     const close = e => { if(e.key === 'Escape') { setMobileOpen(false); setProfileOpen(false); } };
     window.addEventListener('keydown',close);
