@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "TenantOS — Week 2 Phase 5 Auth & Tenant Isolation",
-    "description": "Manual Postman test collection for TenantOS backend authentication, cross-tenant protection, and regression verification. Set baseUrl=http://localhost:5000, testUserPassword, and jwtSecret (matching your local server .env JWT_ACCESS_SECRET) in your local Postman environment before running. Never commit real passwords or secrets.",
+    "description": "Manual Postman test collection for TenantOS backend authentication, cross-tenant protection, and regression verification. Set baseUrl=http://localhost:5000, testUserPassword (matching a seeded active user password in tenantos_acme and tenantos_globex), and jwtSecret (matching your local server .env JWT_ACCESS_SECRET) in your local Postman environment before running. Never commit real passwords or secrets.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -425,6 +425,7 @@
                   "const json = pm.response.json();",
                   "pm.test('Unknown tenant error returned', () => {",
                   "  pm.expect(json.success).to.eql(false);",
+                  "  pm.expect(json.code).to.eql('TENANT_NOT_FOUND');",
                   "  pm.expect(json.message).to.eql('Tenant not found');",
                   "});"
                 ],

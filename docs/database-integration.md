@@ -72,30 +72,31 @@ Public tenant information returned by `GET /api/tenant/resolve`:
 
 Database credentials and internal `databaseName` values are never exposed to the frontend.
 
-## Authentication Integration
+## Authentication Integration (Persistent Tenant-DB Users)
 
-Week 1–2 Phase 5 authentication currently uses controlled in-memory tenant-specific user fixtures (`server/src/fixtures/testUsers.js`) alongside `server/src/utils/password.js`, `server/src/utils/token.js`, `server/src/middleware/authMiddleware.js`, and `server/src/controllers/auth.controller.js`.
+Authentication now uses persistent per-tenant `User` documents stored in each tenant's isolated MongoDB database (`tenantos_acme`, `tenantos_globex`) via `server/src/models/User.js`, `server/src/utils/password.js`, `server/src/utils/token.js`, `server/src/middleware/authMiddleware.js`, `server/src/middleware/rateLimiter.js`, and `server/src/controllers/auth.controller.js`:
 
-- **Current Fixture-Based Auth Routes (`server/src/routes/auth.routes.js`)**:
-  - `POST /api/auth/login`: `tenantResolver -> login` (authenticates against `testUsers.js` **only** when `NODE_ENV=test` and `TEST_USER_PASSWORD` is configured; returns `503 AUTH_NOT_CONFIGURED` otherwise).
-  - `GET /api/auth/me`: `tenantResolver -> authMiddleware -> getCurrentUser`.
-- **JWT Tenant Matching (`authMiddleware.js` & `getCurrentUser`)**:
+- **Auth Routes (`server/src/routes/auth.routes.js`)**:
+  - `POST /api/auth/login`: `tenantResolver -> loginRateLimiter -> tenantDatabase -> login` (acquires `req.tenantConnection` first, resolves `User` via `getTenantModel(req, "User", UserSchema)`, verifies password via `comparePassword`, and signs HS256 JWT containing `sub`, `tenantId`, `role`, `iss: "tenantos"`).
+  - `GET /api/auth/me`: `tenantResolver -> authMiddleware -> tenantDatabase -> getCurrentUser` (verifies Bearer JWT signature, issuer, expiration, and `req.user.tenantId === req.tenant.tenantId` **before** acquiring a tenant DB connection; then resolves `User` via `getTenantModel(req, "User", UserSchema)` to confirm active user status).
+- **JWT Tenant Matching & Controller Validation**:
   - Rejects missing/empty Bearer tokens (`401 AUTH_TOKEN_MISSING`) and invalid/expired/wrong-issuer/unsupported-algorithm/incomplete tokens (`401 INVALID_TOKEN`).
-  - Rejects missing tenant context (`400 TENANT_CONTEXT_MISSING`) and inactive tenants (`403 TENANT_INACTIVE`).
+  - Rejects missing tenant context (`400 TENANT_CONTEXT_MISSING`), reserved subdomains (`www`, `app`, `api` -> `400 INVALID_HOSTNAME`), and inactive tenants (`403 TENANT_INACTIVE`).
   - Compares verified `req.user.tenantId` against resolved `req.tenant.tenantId` (`403 TENANT_MISMATCH`), freezes `req.user`, and never overwrites `req.tenant`.
-  - `getCurrentUser` additionally validates missing `req.user` (`401 AUTHENTICATION_REQUIRED`).
-- `server/src/models/User.js` exports a tenant-scoped `userSchema` (never registered on the master Mongoose connection).
-
-Persistent tenant-database `User` authentication (`POST /api/auth/login` querying per-tenant DBs) is **not yet implemented** and remains pending Member 4 integration.
+  - `getCurrentUser` validates missing `req.user` (`401 AUTHENTICATION_REQUIRED`), missing DB context (`503 TENANT_DB_CONTEXT_MISSING`), and inactive/deleted DB user (`401 USER_NOT_FOUND`).
+- `server/src/models/User.js` exports a tenant-scoped `userSchema` only (never registered on the master Mongoose connection).
+- `server/src/fixtures/testUsers.js` remains strictly scoped to legacy unit tests (`npm run test:auth-fixtures`) and is not used by HTTP auth routes.
 
 ## Error Handling
 
-Centralized error handling (`notFound.js`, `errorHandler.js`) returns `{ success: false, message }` without stack traces or credentials:
+Centralized error handling (`notFound.js`, `errorHandler.js`) returns `{ success: false, code, message }` without stack traces or credentials:
 
-- Invalid/missing/nested/root hostnames → HTTP 400
-- Unknown routes or unknown tenants → HTTP 404
-- Inactive tenants or disallowed CORS origins → HTTP 403
-- Database or unexpected server errors → HTTP 500 (credentials redacted in logs)
+- Invalid/missing/nested/root/reserved hostnames → HTTP 400 (`INVALID_HOSTNAME`)
+- Unknown routes or unknown tenants → HTTP 404 (`ROUTE_NOT_FOUND` / `TENANT_NOT_FOUND`)
+- Inactive tenants, cross-tenant tokens, or disallowed CORS origins → HTTP 403 (`TENANT_INACTIVE` / `TENANT_MISMATCH` / `CORS_ORIGIN_DENIED`)
+- Login rate limit exceeded → HTTP 429 (`RATE_LIMIT_EXCEEDED`)
+- Unavailable or timed-out tenant database → HTTP 503 (`TENANT_DATABASE_UNAVAILABLE` / `TENANT_DATABASE_TIMEOUT` / `TENANT_DB_CONTEXT_MISSING`)
+- Unexpected server errors → HTTP 500 (`INTERNAL_ERROR`, credentials redacted in logs)
 
 ## Week 2 Tenant Database Context Integration (`tenantDatabase.js`)
 
@@ -113,11 +114,11 @@ Request -> tenantResolver -> tenantDatabase -> Auth / Membership Validation -> C
 
 - `tenantDatabase` reads only the trusted `req.tenant` populated by `tenantResolver`, calls `getTenantConnection(req.tenant)` from `server/src/config/tenantConnectionManager.js`, checks `connection.readyState === 1`, and sets `req.tenantConnection`.
 - Public routes (`/api/health`, `/api/tenant/resolve`) must **not** attach `tenantDatabase`.
-- Existing test-mode auth routes (`/api/auth/login`, `/api/auth/me`) continue using in-memory fixtures/JWT claims until Member 4 connects persistent tenant-DB user authentication.
+- Existing login (`POST /api/auth/login`) runs `tenantResolver -> loginRateLimiter -> tenantDatabase -> login`, while protected current-user lookup (`GET /api/auth/me`) runs `tenantResolver -> authMiddleware -> tenantDatabase -> getCurrentUser`.
 - **Postman Collection (`docs/TenantOS-Phase5-Auth.postman_collection.json`)**:
-  1. Start the backend locally in test mode (`NODE_ENV=test`, `TEST_USER_PASSWORD` set, valid `MASTER_DATABASE_URI` and `JWT_ACCESS_SECRET` in `server/.env`).
+  1. Seed tenant admin users locally (`cd server && npm run seed:admin-users` with `TENANTOS_SETUP_PASSWORD` and valid `MASTER_DATABASE_URI` in `server/.env`) and start the backend (`npm run dev`).
   2. Import `docs/TenantOS-Phase5-Auth.postman_collection.json` into Postman.
-  3. In your local Postman environment (never commit secrets), set `baseUrl=http://localhost:5000`, `testUserPassword` (matching `TEST_USER_PASSWORD`), and `jwtSecret` (matching `JWT_ACCESS_SECRET`, used by `A7` prerequest script to sign a real expired HS256 JWT; alternatively supply `expiredToken`).
+  3. In your local Postman environment (never commit secrets), set `baseUrl=http://localhost:5000`, `testUserPassword` (matching the seeded user password), and `jwtSecret` (matching `JWT_ACCESS_SECRET`, used by `A7` prerequest script to sign a real expired HS256 JWT; alternatively supply `expiredToken`).
   4. Run the collection in order (`A1`–`A7`, `B1`–`B4`, `D1`–`D3`).
 
 ### Accessing Tenant-Specific Models on `req.tenantConnection`

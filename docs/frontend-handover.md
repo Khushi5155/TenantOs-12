@@ -84,20 +84,15 @@ main
 
 ## Authentication
 
-The current login implementation requires
-the backend to run in local test mode
-with TEST_USER_PASSWORD configured.
-
-Do not enable test fixtures in production.
+The login workflow integrates directly with Member 4's persistent per-tenant `User` model (`POST /api/auth/login`) and `Dashboard.jsx` verifies the active user's JWT session and tenant membership against `GET /api/auth/me` on load (clearing invalid/cross-tenant sessions immediately).
 
 ## Future Development
 
-- Integrate persistent authentication.
-- Implement member management.
-- Integrate roles and permissions.
-- Connect workspace usage analytics.
-- Implement branding customization.
-- Integrate billing features.
+- Implement member management (Week 3).
+- Integrate roles and permissions (Week 3).
+- Connect workspace usage analytics (Week 3–4).
+- Implement branding customization (Week 3).
+- Integrate billing features (Week 4).
 
 ## Development Guidelines
 
