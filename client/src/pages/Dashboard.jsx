@@ -2,29 +2,31 @@ import { useEffect, useState } from 'react';
 import { Link, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Layers, LayoutDashboard, Users, ShieldCheck, FolderKanban, CreditCard, Settings, LogOut, ArrowUpRight, Building2, Fingerprint, Globe, Menu, X, Activity, Clock, Palette, ChevronRight } from 'lucide-react';
 import { useTenant } from '../hooks/useTenant';
-import { fetchCurrentUser } from '../services/tenantService';
-import getTenantHostname from '../utils/getTenantHostname';
 import { sanitizeHexColor, getSafeLogoUrl } from '../utils/branding';
+import { getCurrentUser } from '../services/tenantService';
+import getTenantHostname from '../utils/getTenantHostname';
 import '../styles/Dashboard.css';
 
 const modules = [
   ['Overview','/dashboard',LayoutDashboard], ['Members','/users',Users], ['Roles & access','/roles',ShieldCheck], ['Projects','/projects',FolderKanban], ['Billing','/billing',CreditCard], ['Settings','/settings',Settings]
 ];
+
 function readSession(tenant) {
   try {
     const token = sessionStorage.getItem('accessToken');
     const user = JSON.parse(sessionStorage.getItem('user'));
-    const storedTenantId = sessionStorage.getItem('tenantId');
     if (!token || !user || typeof user !== 'object') return null;
-    if (storedTenantId && tenant?.tenantId && String(storedTenantId) !== String(tenant.tenantId)) return null;
     const payload = token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
     const claims = JSON.parse(atob(payload.padEnd(Math.ceil(payload.length/4)*4,'=')));
     if (!Number.isFinite(claims.exp) || claims.exp*1000 <= Date.now()) return null;
     if (claims.tenantId && tenant?.tenantId && String(claims.tenantId) !== String(tenant.tenantId)) return null;
-    return {user, token, expiry: claims.exp*1000};
+    return {user, expiry: claims.exp*1000};
   } catch { return null; }
 }
-function clearSession() { ['user','accessToken','tenantId'].forEach(key => sessionStorage.removeItem(key)); }
+
+function clearSession() {
+  ['user','accessToken','tenantId'].forEach(key => sessionStorage.removeItem(key));
+}
 
 export default function Dashboard() {
   const { tenant } = useTenant();
@@ -32,10 +34,15 @@ export default function Dashboard() {
   const { pathname } = useLocation();
   const [mobileOpen,setMobileOpen] = useState(false);
   const [profileOpen,setProfileOpen] = useState(false);
+  const [verifiedUser,setVerifiedUser] = useState(null);
+  const [authLoading,setAuthLoading] = useState(true);
+  const [authError,setAuthError] = useState('');
+  const [verifyAttempt,setVerifyAttempt] = useState(0);
+
   const session = readSession(tenant);
   const expiry = session?.expiry;
-  const sessionToken = session?.token;
-  const resolvedTenantId = tenant?.tenantId;
+  const hasSession = Boolean(session);
+
   useEffect(() => {
     if (!expiry) { clearSession(); return; }
     const expire = () => { clearSession(); navigate('/login',{replace:true}); };
@@ -44,28 +51,112 @@ export default function Dashboard() {
     window.addEventListener('focus',check);
     return () => { window.clearInterval(timer); window.removeEventListener('focus',check); };
   },[expiry,navigate]);
+
   useEffect(() => {
-    if (!sessionToken || !resolvedTenantId) return;
-    const hostname = getTenantHostname();
-    if (!hostname) return;
-    let cancelled = false;
-    fetchCurrentUser({ token: sessionToken, hostname }).catch((err) => {
-      if (cancelled) return;
-      const status = err?.response?.status;
-      if (status === 401 || status === 403) {
-        clearSession();
-        navigate('/login', { replace: true });
+    let active = true;
+
+    async function verifyUser() {
+      if (!hasSession) {
+        setAuthLoading(false);
+        return;
       }
-    });
-    return () => { cancelled = true; };
-  }, [sessionToken, resolvedTenantId, navigate]);
+
+      const token = sessionStorage.getItem('accessToken');
+      const hostname = getTenantHostname();
+
+      setAuthLoading(true);
+      setAuthError('');
+
+      try {
+        const response = await getCurrentUser({ token, hostname });
+        const currentUser = response?.data?.user;
+
+        if (
+          response?.success === false ||
+          !currentUser ||
+          typeof currentUser !== 'object' ||
+          String(currentUser.tenantId) !== String(tenant.tenantId)
+        ) {
+          clearSession();
+          navigate('/login', { replace: true });
+          return;
+        }
+
+        if (active) {
+          sessionStorage.setItem('user', JSON.stringify(currentUser));
+          setVerifiedUser(currentUser);
+          setAuthError('');
+        }
+      } catch (error) {
+        const status = error.response?.status;
+
+        if (status === 401 || status === 403) {
+          clearSession();
+          navigate('/login', { replace: true });
+          return;
+        }
+
+        if (active) {
+          setAuthError('Unable to verify your session. Please check your connection and retry.');
+        }
+      } finally {
+        if (active) setAuthLoading(false);
+      }
+    }
+
+    verifyUser();
+    return () => { active = false; };
+  }, [verifyAttempt, tenant?.tenantId, navigate, hasSession]);
+
   useEffect(() => {
-    const close = e => { if(e.key === 'Escape') { setMobileOpen(false); setProfileOpen(false); } };
+    const close = e => {
+      if(e.key === 'Escape') {
+        setMobileOpen(false);
+        setProfileOpen(false);
+      }
+    };
     window.addEventListener('keydown',close);
     return () => window.removeEventListener('keydown',close);
   },[]);
+
   if (!session) return <Navigate to="/login" replace />;
-  const {user} = session;
+
+  if (authLoading) {
+    return (
+      <div className="tb-page">
+        <div className="tb-shell">
+          <main className="tb-main">
+            <h2>Verifying your session...</h2>
+            <p>Please wait while we verify your account.</p>
+          </main>
+        </div>
+      </div>
+    );
+  }
+
+  if (authError) {
+    return (
+      <div className="tb-page">
+        <div className="tb-shell">
+          <main className="tb-main">
+            <h2>Session verification failed</h2>
+            <p>{authError}</p>
+            <button className="tb-dark-button" onClick={() => setVerifyAttempt(value => value + 1)}>
+              Retry verification
+            </button>
+            <button className="tb-dark-button" onClick={() => {
+              clearSession();
+              navigate('/login', { replace: true });
+            }}>
+              Back to Login
+            </button>
+          </main>
+        </div>
+      </div>
+    );
+  }
+
+  const user = verifiedUser || session.user;
   const name = user.name || 'Workspace member';
   const role = typeof user.role === 'string' ? user.role : user.role?.name || 'Member';
   const company = tenant.companyName || 'Workspace';
@@ -76,6 +167,7 @@ export default function Dashboard() {
   const CurrentIcon = current[2];
   const logout = () => { clearSession(); navigate('/login',{replace:true}); };
   const initials = name.split(/\s+/).filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase();
+
   return <div className="tb-page" style={{'--brand':primary,'--secondary':secondary}}>
     <div className="tb-shell">
       {mobileOpen && <button className="tb-overlay" aria-label="Close navigation" onClick={()=>setMobileOpen(false)}/>}

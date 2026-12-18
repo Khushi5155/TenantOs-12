@@ -1,4 +1,4 @@
-﻿const SUBDOMAIN_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const SUBDOMAIN_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const RESERVED_SUBDOMAINS = new Set(["www", "app", "api"]);
 
 function getTenantHostname() {
