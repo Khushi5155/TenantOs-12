@@ -26,11 +26,21 @@ const userSchema = new mongoose.Schema(
             select: false
         },
 
+        // Legacy role field retained for Week 2
+        // authentication compatibility.
         role: {
             type: String,
             enum: ["admin", "manager", "viewer"],
             default: "viewer",
             required: true
+        },
+
+        // Dynamic RBAC role reference introduced
+        // in Week 3.
+        roleId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "Role",
+            default: null
         },
 
         status: {
@@ -46,11 +56,15 @@ const userSchema = new mongoose.Schema(
     }
 );
 
-// Unique email index within each tenant database.
+// Unique email within each tenant database.
 userSchema.index(
     { email: 1 },
     { unique: true }
 );
 
-// Export schema for tenant-specific connections.
+// Supports role assignment lookups.
+userSchema.index(
+    { roleId: 1 }
+);
+
 module.exports = userSchema;
