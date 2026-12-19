@@ -1,7 +1,7 @@
 import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import getTenantHostname from "../src/utils/getTenantHostname.js";
-import { sanitizeHexColor, getSafeLogoUrl } from "../src/utils/branding.js";
+import getTenantHostname from "../utils/getTenantHostname.js";
+import { sanitizeHexColor, getSafeLogoUrl } from "../utils/branding.js";
 
 const originalWindow = globalThis.window;
 
