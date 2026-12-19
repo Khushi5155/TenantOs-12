@@ -52,7 +52,9 @@ const ERROR_MESSAGES = {
     INVALID_CREDENTIALS: "Invalid email or password",
     USER_NOT_FOUND: "User account is unavailable",
     USER_INACTIVE: "This account is inactive",
-    RATE_LIMIT_EXCEEDED: "Too many login attempts. Please try again later"
+    RATE_LIMIT_EXCEEDED: "Too many login attempts. Please try again later",
+    INVALID_PERMISSION: "One or more permission keys are invalid or unsupported",
+    ROLE_MODEL_NOT_IMPLEMENTED: "Tenant role storage is not configured"
 };
 
 const isTimeoutError = (err) => {
