@@ -54,7 +54,10 @@ const ERROR_MESSAGES = {
     USER_INACTIVE: "This account is inactive",
     RATE_LIMIT_EXCEEDED: "Too many login attempts. Please try again later",
     INVALID_PERMISSION: "One or more permission keys are invalid or unsupported",
-    ROLE_MODEL_NOT_IMPLEMENTED: "Tenant role storage is not configured"
+    ROLE_MODEL_NOT_IMPLEMENTED: "Tenant role storage is not configured",
+    ROLE_NOT_FOUND: "Role not found in this tenant workspace",
+    INVALID_ROLE_REFERENCE: "Valid tenant role identifier is required",
+    FEATURE_NOT_FOUND: "Feature flag not found in this tenant workspace"
 };
 
 const isTimeoutError = (err) => {

@@ -4,6 +4,7 @@ const {
 const {
     assertValidPermissions
 } = require("../constants/permissions");
+const RoleSchema = require("../models/Role");
 const {
     getTenantModel,
     isValidTenantDatabaseName
@@ -47,27 +48,27 @@ const validateProvidedRoleModel = (roleModel, req) => {
 };
 
 /**
- * Idempotent default system role seeder foundation.
+ * Idempotent default system role seeder for a single tenant database.
  *
  * Accepts either a pre-resolved tenant-scoped Role model (`roleModel`) or
- * `(req, roleSchema)` to bind strictly via `getTenantModel(req, "Role", roleSchema)`.
+ * `req` (defaulting to `RoleSchema` via `getTenantModel(req, "Role", roleSchema)`).
  * Never reads or writes to `tenantos_master` and never overwrites existing roles.
  */
-const seedDefaultRoles = async ({ req = null, roleSchema = null, roleModel = null } = {}) => {
+const seedDefaultRoles = async ({ req = null, roleSchema = RoleSchema, roleModel = null } = {}) => {
     let Role = null;
 
     if (roleModel) {
         Role = validateProvidedRoleModel(roleModel, req);
-    } else if (req && roleSchema) {
+    } else if (req) {
         Role = validateProvidedRoleModel(
             getTenantModel(req, "Role", roleSchema),
             req
         );
     } else {
         throw createSeederError(
-            501,
-            "ROLE_MODEL_NOT_IMPLEMENTED",
-            "Tenant-scoped Role model or schema is required to seed default roles"
+            400,
+            "TENANT_CONTEXT_MISSING",
+            "Tenant context is required to seed default roles"
         );
     }
 
@@ -81,7 +82,7 @@ const seedDefaultRoles = async ({ req = null, roleSchema = null, roleModel = nul
         });
 
         const existingRole = await Role.findOne({
-            normalizedName: roleDef.normalizedName
+            slug: roleDef.normalizedName
         });
 
         if (existingRole) {
@@ -93,10 +94,11 @@ const seedDefaultRoles = async ({ req = null, roleSchema = null, roleModel = nul
         try {
             await Role.create({
                 name: roleDef.name,
-                normalizedName: roleDef.normalizedName,
+                slug: roleDef.normalizedName,
                 description: roleDef.description,
                 permissions: [...validatedPermissions],
-                isSystemRole: true,
+                isSystem: true,
+                isDefault: true,
                 status: "active"
             });
             created.push(roleDef.normalizedName);
