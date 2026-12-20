@@ -1,12 +1,34 @@
-
+const crypto = require("node:crypto");
 const mongoose = require("mongoose");
 
-const INVITATION_STATUSES = Object.freeze([
-    "pending",
-    "accepted",
-    "expired",
-    "revoked"
-]);
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const SHA256_HEX_PATTERN = /^[a-f0-9]{64}$/;
+const INVITATION_STATUSES = Object.freeze(["pending", "accepted", "expired", "revoked"]);
+
+const VALID_STATUS_TRANSITIONS = Object.freeze({
+    pending: new Set(["pending", "accepted", "expired", "revoked"]),
+    accepted: new Set(["accepted"]),
+    expired: new Set(["expired"]),
+    revoked: new Set(["revoked"])
+});
+
+const hashInvitationToken = (rawToken) => {
+    if (typeof rawToken !== "string" || rawToken.trim().length < 32) {
+        throw new Error("Invitation token must be a secure non-empty string");
+    }
+
+    return crypto.createHash("sha256").update(rawToken.trim(), "utf8").digest("hex");
+};
+
+const canTransitionInvitationStatus = (fromStatus, toStatus) => {
+    const allowed = VALID_STATUS_TRANSITIONS[fromStatus];
+    return Boolean(allowed && allowed.has(toStatus));
+};
+
+const stripSensitiveFields = (_doc, ret) => {
+    delete ret.tokenHash;
+    return ret;
+};
 
 const invitationSchema = new mongoose.Schema(
     {
@@ -16,7 +38,7 @@ const invitationSchema = new mongoose.Schema(
             lowercase: true,
             trim: true,
             maxlength: 254,
-            match: /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+            match: EMAIL_PATTERN
         },
 
         roleId: {
@@ -29,18 +51,21 @@ const invitationSchema = new mongoose.Schema(
             type: String,
             required: true,
             select: false,
-            match: /^[a-f0-9]{64}$/
+            match: [
+                SHA256_HEX_PATTERN,
+                "tokenHash must be a valid 64-character lowercase SHA-256 hex digest"
+            ]
+        },
+
+        expiresAt: {
+            type: Date,
+            required: true
         },
 
         status: {
             type: String,
             enum: INVITATION_STATUSES,
             default: "pending",
-            required: true
-        },
-
-        expiresAt: {
-            type: Date,
             required: true
         },
 
@@ -56,29 +81,63 @@ const invitationSchema = new mongoose.Schema(
         }
     },
     {
-        timestamps: true,
-        collection: "invitations"
+        timestamps: { createdAt: true, updatedAt: true },
+        collection: "invitations",
+        toJSON: { transform: stripSensitiveFields },
+        toObject: { transform: stripSensitiveFields }
     }
 );
 
-// Unique hashed invitation token.
+invitationSchema.pre("validate", function () {
+    if (!this.isNew && this.isModified("status")) {
+        const previousStatus = this.$locals?.previousStatus;
+        if (
+            previousStatus &&
+            !canTransitionInvitationStatus(previousStatus, this.status)
+        ) {
+            this.invalidate(
+                "status",
+                `Invalid invitation status transition from ${previousStatus} to ${this.status}`
+            );
+        }
+    }
+
+    if (this.status === "accepted" && !this.acceptedAt) {
+        this.acceptedAt = new Date();
+    }
+
+    if (this.status !== "accepted" && this.acceptedAt) {
+        this.invalidate("acceptedAt", "acceptedAt can only be set on accepted invitations");
+    }
+});
+
+invitationSchema.post("init", function (doc) {
+    doc.$locals = doc.$locals || {};
+    doc.$locals.previousStatus = doc.status;
+});
+
+invitationSchema.methods.isExpired = function (now = new Date()) {
+    if (this.status === "expired") {
+        return true;
+    }
+
+    return !(this.expiresAt instanceof Date) || this.expiresAt.getTime() <= now.getTime();
+};
+
+// Indexes scoped to the tenant database.
+invitationSchema.index({ tokenHash: 1 }, { unique: true });
+invitationSchema.index({ email: 1 });
+invitationSchema.index({ status: 1, expiresAt: 1 });
 invitationSchema.index(
-    { tokenHash: 1 },
-    { unique: true }
+    { email: 1 },
+    {
+        unique: true,
+        partialFilterExpression: { status: "pending" }
+    }
 );
 
-// Supports tenant invitation lookup.
-invitationSchema.index(
-    { email: 1, status: 1 }
-);
-
-// Supports expiration processing.
-invitationSchema.index(
-    { status: 1, expiresAt: 1 }
-);
-
-invitationSchema.index(
-    { roleId: 1 }
-);
-
+// Export schema only; register exclusively on req.tenantConnection via getTenantModel().
 module.exports = invitationSchema;
+module.exports.INVITATION_STATUSES = INVITATION_STATUSES;
+module.exports.hashInvitationToken = hashInvitationToken;
+module.exports.canTransitionInvitationStatus = canTransitionInvitationStatus;

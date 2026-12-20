@@ -1,49 +1,44 @@
-
 const mongoose = require("mongoose");
+const { isValidFeatureKey } = require("../constants/features");
 
-const {
-    FEATURE_KEYS
-} = require("../constants/featureFlags");
+const INVALID_BOOLEAN_MARKER = Symbol("invalid_boolean");
 
 const featureFlagSchema = new mongoose.Schema(
     {
         key: {
             type: String,
             required: true,
-            enum: FEATURE_KEYS,
-            immutable: true
+            lowercase: true,
+            trim: true,
+            validate: {
+                validator: isValidFeatureKey,
+                message: "Feature key must exist in the centralized feature catalogue"
+            }
         },
 
         name: {
             type: String,
             required: true,
             trim: true,
+            minlength: 2,
             maxlength: 100
         },
 
         description: {
             type: String,
             trim: true,
-            maxlength: 500,
+            maxlength: 300,
             default: ""
         },
 
         enabled: {
             type: Boolean,
-            required: true,
             default: false,
-
-            set: function (value) {
-                if (typeof value !== "boolean") {
-                    throw new mongoose.Error.CastError(
-                        "Boolean",
-                        value,
-                        "enabled"
-                    );
-                }
-
-                return value;
-            }
+            required: true,
+            set: (value) =>
+                value === undefined || typeof value === "boolean"
+                    ? value
+                    : INVALID_BOOLEAN_MARKER
         },
 
         updatedBy: {
@@ -54,14 +49,12 @@ const featureFlagSchema = new mongoose.Schema(
     },
     {
         timestamps: true,
-        collection: "featureflags"
+        collection: "feature_flags"
     }
 );
 
-featureFlagSchema.index(
-    { key: 1 },
-    { unique: true }
-);
+// Unique feature key per tenant database.
+featureFlagSchema.index({ key: 1 }, { unique: true });
 
+// Export schema only; register exclusively on req.tenantConnection via getTenantModel().
 module.exports = featureFlagSchema;
-

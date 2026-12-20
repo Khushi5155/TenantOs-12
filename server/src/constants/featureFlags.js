@@ -1,38 +1,22 @@
 
-const FEATURE_KEYS = Object.freeze([
-    "projects",
-    "billing",
-    "analytics"
-]);
+const {
+    VALID_FEATURE_KEYS,
+    FEATURE_CATALOGUE,
+    isValidFeatureKey
+} = require("./features");
 
-const DEFAULT_FEATURE_FLAGS = Object.freeze([
-    Object.freeze({
-        key: "projects",
-        name: "Project Management",
-        description: "Controls project module availability",
-        enabled: true
-    }),
+const FEATURE_KEYS = VALID_FEATURE_KEYS;
 
-    Object.freeze({
-        key: "billing",
-        name: "Billing Management",
-        description: "Controls billing module availability",
-        enabled: true
-    }),
-
-    Object.freeze({
-        key: "analytics",
-        name: "Analytics",
-        description: "Controls analytics module availability",
-        enabled: false
-    })
-]);
-
-const featureKeySet = new Set(FEATURE_KEYS);
-
-const isValidFeatureKey = (key) => {
-    return featureKeySet.has(key);
-};
+const DEFAULT_FEATURE_FLAGS = Object.freeze(
+    FEATURE_CATALOGUE.map(feature =>
+        Object.freeze({
+            key: feature.key,
+            name: feature.name,
+            description: feature.description,
+            enabled: feature.defaultEnabled
+        })
+    )
+);
 
 module.exports = {
     FEATURE_KEYS,

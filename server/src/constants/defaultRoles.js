@@ -1,46 +1,23 @@
 
-const { PERMISSIONS } = require("./permissions");
+const {
+    DEFAULT_ROLE_LIST
+} = require("./defaultRolePermissions");
 
-const DEFAULT_ROLES = Object.freeze([
-    Object.freeze({
-        name: "Admin",
-        slug: "admin",
-        description: "Tenant administrator",
-        permissions: PERMISSIONS,
-        isSystem: true,
-        isDefault: true
-    }),
-
-    Object.freeze({
-        name: "Manager",
-        slug: "manager",
-        description: "Tenant workspace manager",
-        permissions: Object.freeze([
-            "dashboard.view",
-            "users.view",
-            "projects.view",
-            "projects.create",
-            "projects.update",
-            "billing.view",
-            "settings.view"
-        ]),
-        isSystem: true,
-        isDefault: true
-    }),
-
-    Object.freeze({
-        name: "Viewer",
-        slug: "viewer",
-        description: "Read-only tenant user",
-        permissions: Object.freeze([
-            "dashboard.view",
-            "projects.view",
-            "billing.view"
-        ]),
-        isSystem: true,
-        isDefault: true
-    })
-]);
+const DEFAULT_ROLES = Object.freeze(
+    DEFAULT_ROLE_LIST.map(role =>
+        Object.freeze({
+            name: role.name,
+            slug: role.normalizedName,
+            description: role.description,
+            permissions: Object.freeze([
+                ...role.permissions
+            ]),
+            isSystem: true,
+            isDefault: true,
+            status: "active"
+        })
+    )
+);
 
 module.exports = {
     DEFAULT_ROLES

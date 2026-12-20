@@ -5,7 +5,7 @@ const mongoose = require("mongoose");
 const { randomBytes, createHash } = require("crypto");
 
 const {
-    PERMISSIONS
+    VALID_PERMISSION_KEYS
 } = require("../../../constants/permissions");
 
 const {
@@ -68,8 +68,8 @@ const validInvitation = {
 };
 
 const validFeature = {
-    key: "billing",
-    name: "Billing Management",
+    key: "metered_billing",
+    name: "Metered Billing",
     enabled: true
 };
 
@@ -83,14 +83,18 @@ const validAudit = {
 // Permission catalogue tests
 
 test("Catalogue contains 20 unique permissions", () => {
-    assert.equal(PERMISSIONS.length, 20);
-    assert.equal(new Set(PERMISSIONS).size, 20);
+    assert.equal(VALID_PERMISSION_KEYS.length, 20);
+
+    assert.equal(
+        new Set(VALID_PERMISSION_KEYS).size,
+        20
+    );
 });
 
-test("Default roles contain 20, 7 and 3 permissions", () => {
+test("Default roles contain 20, 6 and 3 permissions", () => {
     assert.deepEqual(
         DEFAULT_ROLES.map(role => role.permissions.length),
-        [20, 7, 3]
+        [20, 6, 3]
     );
 });
 
@@ -98,7 +102,7 @@ test("All default permissions belong to the catalogue", () => {
     for (const role of DEFAULT_ROLES) {
         assert.ok(
             role.permissions.every(key =>
-                PERMISSIONS.includes(key)
+                VALID_PERMISSION_KEYS.includes(key)
             )
         );
     }
@@ -146,19 +150,22 @@ test("Colon-notation permission is rejected", async () => {
     );
 });
 
-test("Duplicate permissions are removed", async () => {
-    const role = new Role({
-        ...validRole,
-        permissions: [
-            "dashboard.view",
-            "dashboard.view"
-        ]
-    });
-
-    await role.validate();
-
-    assert.equal(role.permissions.length, 1);
+test("Duplicate permissions are rejected", async () => {
+    await assert.rejects(
+        new Role({
+            ...validRole,
+            permissions: [
+                "dashboard.view",
+                "dashboard.view"
+            ]
+        }).validate(),
+        { name: "ValidationError" }
+    );
 });
+
+
+
+
 
 test("Non-array permissions are rejected", async () => {
     await assert.rejects(

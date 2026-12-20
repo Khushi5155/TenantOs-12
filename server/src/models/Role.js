@@ -1,9 +1,20 @@
-
 const mongoose = require("mongoose");
+const { validatePermissionArray } = require("../constants/permissions");
+const { isSystemRoleKey } = require("../constants/defaultRolePermissions");
 
-const {
-    validatePermissions
-} = require("../constants/permissions");
+const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+const normalizeRoleSlug = (value) => {
+    if (typeof value !== "string") {
+        return "";
+    }
+
+    return value
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+};
 
 const roleSchema = new mongoose.Schema(
     {
@@ -12,60 +23,60 @@ const roleSchema = new mongoose.Schema(
             required: true,
             trim: true,
             minlength: 2,
-            maxlength: 50
+            maxlength: 64
         },
 
         slug: {
             type: String,
             required: true,
-            trim: true,
             lowercase: true,
+            trim: true,
             minlength: 2,
-            maxlength: 50,
-            match: /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/
+            maxlength: 64,
+            match: SLUG_PATTERN
         },
 
         description: {
             type: String,
             trim: true,
-            maxlength: 500,
+            maxlength: 256,
             default: ""
         },
 
         permissions: {
             type: [String],
-            default: [],
+            required: true,
+            default: undefined,
             castNonArrays: false,
-
-            set: function (permissions) {
-                if (!Array.isArray(permissions)) {
-                    return permissions;
-                }
-
-                return [...new Set(permissions)];
-            },
-
             validate: {
-                validator: function (permissions) {
-                    return (
-                        validatePermissions(permissions) &&
-                        new Set(permissions).size === permissions.length
-                    );
+                validator(value) {
+                    const result = validatePermissionArray(value, {
+                        allowEmpty: false,
+                        allowDuplicates: false
+                    });
+                    return result.valid;
                 },
-                message: "Role contains invalid or duplicate permissions"
+                message: "Permissions must be a non-empty array of unique, valid permission keys"
             }
         },
 
         isSystem: {
             type: Boolean,
             default: false,
-            immutable: true
+            required: true
         },
 
         isDefault: {
             type: Boolean,
             default: false,
-            immutable: true
+            required: true
+        },
+
+        status: {
+            type: String,
+            enum: ["active", "inactive"],
+            default: "active",
+            required: true
         },
 
         createdBy: {
@@ -86,7 +97,32 @@ const roleSchema = new mongoose.Schema(
     }
 );
 
-// Unique role name, including case-insensitive uniqueness.
+roleSchema.pre("validate", function () {
+    if (!this.slug && typeof this.name === "string") {
+        this.slug = normalizeRoleSlug(this.name);
+    } else if (typeof this.slug === "string") {
+        this.slug = this.slug.trim().toLowerCase();
+    }
+
+    const reservedNameMatch = isSystemRoleKey(this.name);
+    const reservedSlugMatch = isSystemRoleKey(this.slug);
+
+    if (!this.isSystem && (reservedNameMatch || reservedSlugMatch)) {
+        this.invalidate(
+            reservedSlugMatch ? "slug" : "name",
+            "Custom roles cannot use reserved system role names or slugs"
+        );
+    }
+
+    if (this.isSystem && !reservedSlugMatch) {
+        this.invalidate(
+            "isSystem",
+            "Only predefined system roles may set isSystem to true"
+        );
+    }
+});
+
+// Unique role name and slug per tenant database.
 roleSchema.index(
     { name: 1 },
     {
@@ -98,10 +134,11 @@ roleSchema.index(
     }
 );
 
-// Unique slug within each tenant database.
 roleSchema.index(
     { slug: 1 },
     { unique: true }
 );
 
+// Export schema only; register exclusively on req.tenantConnection via getTenantModel().
 module.exports = roleSchema;
+module.exports.normalizeRoleSlug = normalizeRoleSlug;
