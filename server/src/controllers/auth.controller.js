@@ -129,18 +129,61 @@ const login = async (req, res, next) => {
     }
 };
 
-const getCurrentUser = (req, res) => {
-    return res.status(200).json({
-        success: true,
-        message: "Authenticated user",
-        data: {
-            user: {
-                id: req.user.userId,
-                tenantId: req.user.tenantId,
-                role: req.user.role
-            }
+const getCurrentUser = async (req, res) => {
+    try {
+        const tenantId = req.user?.tenantId;
+        const userId = req.user?.userId;
+
+        if (!tenantId || !userId || tenantId !== req.tenant?.tenantId) {
+            return res.status(403).json({
+                success: false,
+                code: "TENANT_MISMATCH",
+                message: "Invalid tenant context"
+            });
         }
-    });
+
+        let user;
+
+        if (process.env.NODE_ENV === "test") {
+            const testUserStore = await getTestUserStore();
+            user = await testUserStore.findUserById(
+                tenantId,
+                userId
+            );
+        } else {
+            const tenantConnection = await getTenantConnection(req.tenant);
+            const User = tenantConnection.model("User", UserSchema);
+            user = await User.findById(userId).select("name email role status");
+        }
+
+        if (!user || user.status !== "active") {
+            return res.status(401).json({
+                success: false,
+                code: "USER_NOT_FOUND",
+                message: "User not found or inactive"
+            });
+        }
+
+        return res.status(200).json({
+            success: true,
+            message: "Authenticated user",
+            data: {
+                user: {
+                    id: user._id,
+                    name: user.name,
+                    email: user.email,
+                    role: user.role,
+                    tenantId
+                }
+            }
+        });
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            code: "AUTH_USER_FETCH_FAILED",
+            message: "Unable to fetch authenticated user"
+        });
+    }
 };
 
 module.exports = {

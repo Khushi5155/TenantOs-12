@@ -1,7 +1,6 @@
 const bcrypt = require("bcrypt");
 
 async function createTestUserStore() {
-
     if (process.env.NODE_ENV !== "test") {
         throw new Error(
             "Test user fixtures are only allowed in test mode"
@@ -14,10 +13,7 @@ async function createTestUserStore() {
         throw new Error("TEST_USER_PASSWORD is required");
     }
 
-    const passwordHash = await bcrypt.hash(
-        testPassword,
-        12
-    );
+    const passwordHash = await bcrypt.hash(testPassword, 12);
 
     const users = [
         {
@@ -60,8 +56,10 @@ async function createTestUserStore() {
 
     return {
         findUser: async (tenantId, email) => {
-
-            if (typeof tenantId !== "string" || typeof email !== "string") {
+            if (
+                typeof tenantId !== "string" ||
+                typeof email !== "string"
+            ) {
                 return null;
             }
 
@@ -76,6 +74,21 @@ async function createTestUserStore() {
                 user =>
                     user.tenantId === normalizedTenantId &&
                     user.email === normalizedEmail
+            ) || null;
+        },
+
+        findUserById: async (tenantId, userId) => {
+            if (
+                typeof tenantId !== "string" ||
+                typeof userId !== "string"
+            ) {
+                return null;
+            }
+
+            return users.find(
+                user =>
+                    user.tenantId === tenantId.trim() &&
+                    user._id === userId.trim()
             ) || null;
         }
     };

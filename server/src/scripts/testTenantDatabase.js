@@ -743,19 +743,17 @@ describe(
                 );
 
                 it(
-                    "preserves existing auth routes behavior",
+                    "returns the authenticated user's complete profile from /me",
                     async () => {
                         const loginRes = await requestJson(
                             appBaseUrl,
                             "/api/auth/login",
                             {
                                 method: "POST",
-
                                 headers: {
                                     "Content-Type": "application/json",
                                     "X-Tenant-Host": "acme.localhost"
                                 },
-
                                 body: JSON.stringify({
                                     email: "admin@acme.com",
                                     password: process.env.TEST_USER_PASSWORD
@@ -764,7 +762,6 @@ describe(
                         );
 
                         assert.equal(loginRes.status, 200);
-
                         assert.equal(
                             typeof loginRes.body.data.accessToken,
                             "string"
@@ -782,13 +779,44 @@ describe(
                         );
 
                         assert.equal(meRes.status, 200);
+                        assert.deepEqual(meRes.body.data.user, {
+                            id: "test_acme_admin",
+                            name: "Acme Admin",
+                            email: "admin@acme.com",
+                            role: "admin",
+                            tenantId: "tenant_acme"
+                        });
 
                         assert.equal(
-                            meRes.body.data.user.tenantId,
-                            "tenant_acme"
+                            Object.hasOwn(meRes.body.data.user, "passwordHash"),
+                            false
                         );
 
                         assert.equal(connectionCalls.length, 0);
+                    }
+                );
+
+                it(
+                    "rejects an Acme token when accessing /me through Globex",
+                    async () => {
+                        const token = generateAccessToken({
+                            id: "test_acme_admin",
+                            tenantId: "tenant_acme",
+                            role: "admin"
+                        });
+
+                        const meRes = await requestJson(
+                            appBaseUrl,
+                            "/api/auth/me",
+                            {
+                                headers: {
+                                    "X-Tenant-Host": "globex.localhost",
+                                    Authorization: `Bearer ${token}`
+                                }
+                            }
+                        );
+
+                        assert.equal(meRes.status, 403);
                     }
                 );
             }
