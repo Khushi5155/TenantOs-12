@@ -22,7 +22,7 @@ const {
     getDefaultRolePermissions,
     getDefaultCustomRolePermissions
 } = require("../constants/defaultRolePermissions");
-const { seedDefaultRoles } = require("../services/defaultRoleSeeder");
+const { seedDefaultRoles } = require("../services/defaultRolePermissions");
 
 const EXPECTED_KEYS = [
     "dashboard.view",
@@ -240,14 +240,7 @@ describe("Week 3 Phase 2: Centralized Permission Catalogue & Default Role Mappin
                 databaseName: "tenantos_acme",
                 status: "active"
             };
-            const roleSchema = new mongoose.Schema({
-                name: String,
-                normalizedName: String,
-                description: String,
-                permissions: [String],
-                isSystemRole: Boolean,
-                status: String
-            });
+            const roleSchema = require("../models/Role");
 
             // Master connection must be rejected
             const masterConn = mongoose.createConnection();
@@ -259,10 +252,10 @@ describe("Week 3 Phase 2: Centralized Permission Catalogue & Default Role Mappin
                 { code: "TENANT_DATABASE_MISMATCH" }
             );
 
-            // Calling seeder without Role schema/model returns controlled 501 ROLE_MODEL_NOT_IMPLEMENTED
+            // Calling seeder without req.tenantConnection returns controlled 403 TENANT_DB_CONTEXT_MISSING
             await assert.rejects(
                 () => seedDefaultRoles({ req: { tenant: acmeTenant } }),
-                { statusCode: 501, code: "ROLE_MODEL_NOT_IMPLEMENTED" }
+                { statusCode: 403, code: "TENANT_DB_CONTEXT_MISSING" }
             );
 
             // Mock tenant DB Role collection to verify idempotent creation & custom permission preservation
@@ -272,8 +265,8 @@ describe("Week 3 Phase 2: Centralized Permission Catalogue & Default Role Mappin
 
             const storedRoles = [];
             const MockRole = acmeConn.model("Role", roleSchema);
-            MockRole.findOne = async ({ normalizedName }) =>
-                storedRoles.find((r) => r.normalizedName === normalizedName) || null;
+            MockRole.findOne = async ({ slug }) =>
+                storedRoles.find((r) => r.slug === slug) || null;
             MockRole.create = async (doc) => {
                 storedRoles.push(doc);
                 return doc;
@@ -289,7 +282,7 @@ describe("Week 3 Phase 2: Centralized Permission Catalogue & Default Role Mappin
             assert.equal(storedRoles.length, 3);
 
             // Simulate tenant customization on Manager role before second run
-            const acmeManager = storedRoles.find((r) => r.normalizedName === "manager");
+            const acmeManager = storedRoles.find((r) => r.slug === "manager");
             acmeManager.permissions = ["dashboard.view", "projects.view"];
 
             const secondRun = await seedDefaultRoles({
