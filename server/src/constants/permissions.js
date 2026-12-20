@@ -300,6 +300,13 @@ const getPermissionMetadata = (key) => {
     return isValidPermission(key) ? PERMISSION_BY_KEY[key] : null;
 };
 
+const validatePermissions = (permissions) => {
+    return validatePermissionArray(permissions, {
+        allowEmpty: true,
+        allowDuplicates: false
+    }).valid;
+};
+
 module.exports = {
     PERMISSIONS,
     PERMISSION_CATALOGUE,
@@ -309,5 +316,6 @@ module.exports = {
     isValidPermission,
     validatePermissionArray,
     assertValidPermissions,
-    getPermissionMetadata
+    getPermissionMetadata,
+    validatePermissions
 };

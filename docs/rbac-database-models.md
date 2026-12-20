@@ -1,6 +1,6 @@
 # TenantOS — Week 3 Phase 3: RBAC Database Models & Tenant-Specific Model Integration
 
-**Documentation Location Note:** Placed in repository-wide `docs/rbac-database-models.md` consistent with existing documentation (`docs/`).  
+**Documentation Location Note:** Placed in repository-wide `docs/rbac-database-models.md` consistent with existing documentation (`docs/`).
 **Related Files:**
 - `server/src/models/Role.js`
 - `server/src/models/User.js`

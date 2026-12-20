@@ -1,7 +1,7 @@
 # TenantOS — Centralized Permission Catalogue & Default Role-Permission Mapping
 
-**Phase:** Week 3, Phase 2  
-**Location Convention Note:** Stored under repository-wide `docs/permission-catalogue.md` matching all existing TenantOS documentation (`docs/`).  
+**Phase:** Week 3, Phase 2
+**Location Convention Note:** Stored under repository-wide `docs/permission-catalogue.md` matching all existing TenantOS documentation (`docs/`).
 **Source Modules:**
 - `server/src/constants/permissions.js`
 - `server/src/constants/defaultRolePermissions.js`

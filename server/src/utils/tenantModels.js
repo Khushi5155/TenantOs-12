@@ -2,7 +2,7 @@ const mongoose = require("mongoose");
 const { getTenantModel } = require("./tenantContext");
 const UserSchema = require("../models/User");
 const RoleSchema = require("../models/Role");
-const InvitationSchema = require("../models/invitation");
+const InvitationSchema = require("../models/Invitation");
 const FeatureFlagSchema = require("../models/FeatureFlag");
 
 const TENANT_MODEL_NAMES = Object.freeze({

@@ -47,6 +47,7 @@ const roleSchema = new mongoose.Schema(
             type: [String],
             required: true,
             default: undefined,
+            castNonArrays: false,
             validate: {
                 validator(value) {
                     const result = validatePermissionArray(value, {
@@ -122,8 +123,21 @@ roleSchema.pre("validate", function () {
 });
 
 // Unique role name and slug per tenant database.
-roleSchema.index({ name: 1 }, { unique: true });
-roleSchema.index({ slug: 1 }, { unique: true });
+roleSchema.index(
+    { name: 1 },
+    {
+        unique: true,
+        collation: {
+            locale: "en",
+            strength: 2
+        }
+    }
+);
+
+roleSchema.index(
+    { slug: 1 },
+    { unique: true }
+);
 
 // Export schema only; register exclusively on req.tenantConnection via getTenantModel().
 module.exports = roleSchema;
