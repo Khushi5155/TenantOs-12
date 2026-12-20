@@ -57,7 +57,9 @@ const ERROR_MESSAGES = {
     ROLE_MODEL_NOT_IMPLEMENTED: "Tenant role storage is not configured",
     ROLE_NOT_FOUND: "Role not found in this tenant workspace",
     INVALID_ROLE_REFERENCE: "Valid tenant role identifier is required",
-    FEATURE_NOT_FOUND: "Feature flag not found in this tenant workspace"
+    FEATURE_NOT_FOUND: "Feature flag not found in this tenant workspace",
+    PERMISSION_DENIED: "You do not have permission to perform this action",
+    FEATURE_DISABLED: "This feature is disabled for your organization"
 };
 
 const isTimeoutError = (err) => {

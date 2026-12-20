@@ -1,4 +1,4 @@
-const { deepFreeze } = require("./permissions");
+const { deepFreeze, PERMISSIONS, isValidPermission } = require("./permissions");
 
 const FEATURE_KEY_PATTERN = /^[a-z][a-z0-9_]*$/;
 
@@ -84,11 +84,48 @@ const getFeatureMetadata = (key) => {
     return isValidFeatureKey(key) ? FEATURE_BY_KEY[key] : null;
 };
 
+/**
+ * Explicit permission-to-feature dependency mapping.
+ * Permissions omitted from this map require only role permission (no feature toggle).
+ */
+const RAW_PERMISSION_FEATURE_MAP = {
+    [PERMISSIONS.ROLES_CREATE]: FEATURES.CUSTOM_ROLES,
+    [PERMISSIONS.ROLES_UPDATE]: FEATURES.CUSTOM_ROLES,
+    [PERMISSIONS.ROLES_DELETE]: FEATURES.CUSTOM_ROLES,
+    [PERMISSIONS.USERS_INVITE]: FEATURES.USER_INVITATIONS,
+    [PERMISSIONS.PROJECTS_VIEW]: FEATURES.PROJECT_WORKSPACE,
+    [PERMISSIONS.PROJECTS_CREATE]: FEATURES.PROJECT_WORKSPACE,
+    [PERMISSIONS.PROJECTS_UPDATE]: FEATURES.PROJECT_WORKSPACE,
+    [PERMISSIONS.PROJECTS_DELETE]: FEATURES.PROJECT_WORKSPACE,
+    [PERMISSIONS.BILLING_VIEW]: FEATURES.METERED_BILLING,
+    [PERMISSIONS.BILLING_MANAGE]: FEATURES.METERED_BILLING
+};
+
+for (const [permKey, featureKey] of Object.entries(RAW_PERMISSION_FEATURE_MAP)) {
+    if (!isValidPermission(permKey) || !isValidFeatureKey(featureKey)) {
+        throw new Error(`Invalid permission-to-feature mapping: ${permKey} -> ${featureKey}`);
+    }
+}
+
+const PERMISSION_FEATURE_MAP = deepFreeze(RAW_PERMISSION_FEATURE_MAP);
+
+const getRequiredFeatureForPermission = (permission) => {
+    if (!isValidPermission(permission)) {
+        return null;
+    }
+
+    return Object.prototype.hasOwnProperty.call(PERMISSION_FEATURE_MAP, permission)
+        ? PERMISSION_FEATURE_MAP[permission]
+        : null;
+};
+
 module.exports = {
     FEATURES,
     FEATURE_CATALOGUE,
     FEATURE_BY_KEY,
     VALID_FEATURE_KEYS,
+    PERMISSION_FEATURE_MAP,
     isValidFeatureKey,
-    getFeatureMetadata
+    getFeatureMetadata,
+    getRequiredFeatureForPermission
 };
