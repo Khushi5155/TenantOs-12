@@ -1,126 +1,94 @@
 
 const {
-    DEFAULT_ROLES
-} = require("../constants/defaultRoles");
+    DEFAULT_ROLE_LIST
+} = require("../constants/defaultRolePermissions");
 
 const {
-    getRBACModels
-} = require("../utils/rbacModels");
+    getTenantModel
+} = require("../utils/tenantContext");
 
+const RoleSchema = require("../models/Role");
+
+const {
+    seedDefaultRoles: seedCanonicalDefaultRoles
+} = require("./defaultRolePermissions");
+
+/**
+ * Live database reporting adapter.
+ *
+ * Initializes tenant Role indexes before invoking
+ * the centralized seeding implementation.
+ */
 async function seedDefaultRoles(req) {
-    const { Role } = getRBACModels(req);
+    const Role = getTenantModel(
+        req,
+        "Role",
+        RoleSchema
+    );
 
-    // Ensure required unique indexes exist.
+    // Initialize indexes for the live tenant workflow.
     await Role.init();
     await Role.createIndexes();
 
-    const results = [];
-
-    for (const config of DEFAULT_ROLES) {
-        const existingRole = await Role.findOne({
-            slug: config.slug
-        }).lean();
-
-        if (existingRole) {
-            if (!existingRole.isSystem) {
-                throw new Error(
-                    `Custom role conflicts with reserved slug: ${config.slug}`
-                );
-            }
-
-            results.push({
-                name: existingRole.name,
-                slug: existingRole.slug,
-                roleId: existingRole._id.toString(),
-                permissionCount: existingRole.permissions.length,
-                action: "PRESERVED"
-            });
-
-            continue;
-        }
-
-        const nameConflict = await Role.findOne({
-            name: config.name
-        })
-            .collation({
-                locale: "en",
-                strength: 2
-            })
-            .lean();
-
-        if (nameConflict) {
-            throw new Error(
-                `Role name conflict: ${config.name}`
-            );
-        }
-
-        const role = new Role({
-            name: config.name,
-            slug: config.slug,
-            description: config.description,
-            permissions: [...config.permissions],
-            isSystem: true,
-            isDefault: true,
-            createdBy: null,
-            updatedBy: null
+    // Delegate all default-role creation logic
+    // to the centralized service.
+    const result =
+        await seedCanonicalDefaultRoles({
+            req,
+            roleModel: Role
         });
 
-        // Validate before performing the upsert.
-        await role.validate();
+    const createdSlugs =
+        new Set(result.created);
 
-        const now = new Date();
+    const roles = [];
 
-        const insertData = {
-            ...role.toObject(),
-            createdAt: now,
-            updatedAt: now
-        };
+    for (const definition of DEFAULT_ROLE_LIST) {
+        const slug = definition.normalizedName;
 
-        // Insert only when the role does not exist.
-        // Never overwrite existing permissions.
-        const result = await Role.collection.updateOne(
-            {
-                slug: config.slug
-            },
-            {
-                $setOnInsert: insertData
-            },
-            {
-                upsert: true
-            }
-        );
-
-        const savedRole = await Role.findOne({
-            slug: config.slug
+        const role = await Role.findOne({
+            slug
         }).lean();
 
-        if (!savedRole || !savedRole.isSystem) {
+        if (
+            !role ||
+            role.isSystem !== true ||
+            role.isDefault !== true ||
+            !Array.isArray(role.permissions)
+        ) {
             throw new Error(
-                `Default role verification failed: ${config.slug}`
+                `Default role verification failed: ${slug}`
             );
         }
 
-        results.push({
-            name: savedRole.name,
-            slug: savedRole.slug,
-            roleId: savedRole._id.toString(),
-            permissionCount: savedRole.permissions.length,
-            action: result.upsertedCount === 1
+        roles.push({
+            name: role.name,
+            slug: role.slug,
+            roleId: role._id.toString(),
+
+            permissionCount:
+                role.permissions.length,
+
+            action: createdSlugs.has(slug)
                 ? "CREATED"
                 : "PRESERVED"
         });
     }
 
     return {
-        database: Role.db.name,
-        total: results.length,
-        created: results.filter(
-            item => item.action === "CREATED"
+        database: result.databaseName,
+
+        total: roles.length,
+
+        created: roles.filter(
+            role => role.action === "CREATED"
         ).length,
-        preserved: results.filter(
-            item => item.action === "PRESERVED"
+
+        preserved: roles.filter(
+            role => role.action === "PRESERVED"
         ).length,
-        roles: results
+
+        roles
     };
 }
 
