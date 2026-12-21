@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Layers, Building2, ShieldCheck, ArrowRight, Mail, Lock, Eye, EyeOff, LoaderCircle, AlertCircle } from 'lucide-react';
 import { useTenant } from '../hooks/useTenant';
-import { loginUser } from '../services/tenantService';
+import { useAuth } from '../hooks/useAuth';
 import getTenantHostname from '../utils/getTenantHostname';
 import { sanitizeHexColor, getSafeLogoUrl } from '../utils/branding';
 import '../styles/Login.css';
@@ -11,6 +11,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function Login() {
   const { tenant } = useTenant();
+  const { login } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -31,13 +32,7 @@ export default function Login() {
     if (!EMAIL_PATTERN.test(trimmedEmail) || !password) { setError('Enter a valid email and password.'); return; }
     setBusy(true);
     try {
-      const response = await loginUser({ email: trimmedEmail, password, hostname });
-      const user = response?.data?.user;
-      const token = response?.data?.accessToken;
-      if (response?.success === false || !user || typeof token !== 'string' || !token) throw new Error('Invalid response');
-      sessionStorage.setItem('user', JSON.stringify(user));
-      sessionStorage.setItem('accessToken', token);
-      sessionStorage.setItem('tenantId', String(tenant.tenantId));
+      await login({ email: trimmedEmail, password });
       navigate('/dashboard', { replace: true });
     } catch (err) {
       const status = err.response?.status;
@@ -59,11 +54,11 @@ export default function Login() {
               <label htmlFor="tl-password">Password</label>
               <div className="tl-input"><Lock size={18}/><input id="tl-password" name="password" type={visible?'text':'password'} autoComplete="current-password" placeholder="Enter your password" value={password} onChange={e=>setPassword(e.target.value)} required disabled={busy}/><button type="button" aria-label={visible?'Hide password':'Show password'} aria-pressed={visible} onClick={()=>setVisible(v=>!v)}>{visible?<EyeOff size={18}/>:<Eye size={18}/>}</button></div>
               {error && <div className="tl-error" role="alert"><AlertCircle size={18}/><span>{error}</span></div>}
-              <button className="tl-submit" type="submit" disabled={busy} aria-busy={busy}>{busy?<><LoaderCircle className="tl-spin" size={18}/> Signing in…</>:<>Sign in <ArrowRight size={18}/></>}</button>
+              <button className="tl-submit" type="submit" disabled={busy} aria-busy={busy}>{busy?<><LoaderCircle className="tl-spin" size={18}/> Signing in...</>:<>Sign in <ArrowRight size={18}/></>}</button>
             </form>
             <p className="tl-help">Need access? Contact your workspace administrator.</p>
           </div>
-          <footer className="tl-footer">© {new Date().getFullYear()} {company}<span>Powered by TenantOS</span></footer>
+          <footer className="tl-footer">(c) {new Date().getFullYear()} {company}<span>Powered by TenantOS</span></footer>
         </section>
         <section className="tl-visual">
           <div className="tl-visual-top"><span>THE WORKSPACE PLATFORM</span><span className="tl-connected"><i/> Workspace connected</span></div>
@@ -75,10 +70,11 @@ export default function Login() {
               <circle cx="400" cy="170" r="3" fill="var(--brand)"/><circle cx="100" cy="170" r="3" fill="var(--brand)"/>
             </svg>
           </div>
-          <div className="tl-visual-copy"><h2>One platform.<br/>Your own space.</h2><p>People, permissions and identity — together in one workspace.</p></div>
+          <div className="tl-visual-copy"><h2>One platform.<br/>Your own space.</h2><p>People, permissions and identity - together in one workspace.</p></div>
           <div className="tl-visual-bottom"><ShieldCheck size={19}/><span>Your organization. Your identity.</span><span className="tl-index">01 / TENANTOS</span></div>
         </section>
       </div>
     </main>
   );
 }
+
