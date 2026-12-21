@@ -1,4 +1,3 @@
-﻿
 import {
   createContext,
   useCallback,
@@ -9,6 +8,7 @@ import {
 import { useTenant } from '../hooks/useTenant';
 import { getCurrentUser, loginUser } from '../services/tenantService';
 import getTenantHostname from '../utils/getTenantHostname';
+import { normalizeUser, getErrorCode, isTenantSessionMatch, getAuthFailureState } from '../utils/authUtils';
 
 const AuthContext = createContext(null);
 const SESSION_KEYS = ['user', 'accessToken', 'tenantId'];
@@ -25,10 +25,12 @@ function readStoredSession() {
 
     const payloadPart = parts[1];
     const payload = JSON.parse(
-      atob(payloadPart.replace(/-/g, '+').replace(/_/g, '/').padEnd(
-        Math.ceil(payloadPart.length / 4) * 4,
-        '='
-      ))
+      atob(
+        payloadPart
+          .replace(/-/g, '+')
+          .replace(/_/g, '/')
+          .padEnd(Math.ceil(payloadPart.length / 4) * 4, '=')
+      )
     );
 
     if (!Number.isFinite(payload.exp) || payload.exp * 1000 <= Date.now()) {
@@ -45,25 +47,7 @@ function clearStoredSession() {
   SESSION_KEYS.forEach((key) => sessionStorage.removeItem(key));
 }
 
-function getErrorCode(error) {
-  const data = error?.response?.data;
-  return String(data?.code || data?.error?.code || '').toUpperCase();
-}
 
-function normalizeUser(response, fallbackUser = {}) {
-  const data = response?.data || {};
-  const user = data.user || fallbackUser;
-
-  return {
-    ...user,
-    role: data.role || user.role || null,
-    permissions: Array.isArray(data.permissions)
-      ? data.permissions
-      : Array.isArray(user.permissions)
-        ? user.permissions
-        : [],
-  };
-}
 
 export function AuthProvider({ children }) {
   const { tenant, loading: tenantLoading } = useTenant();
@@ -75,57 +59,95 @@ export function AuthProvider({ children }) {
   const [isLoading, setIsLoading] = useState(true);
   const [authError, setAuthError] = useState(null);
 
-  const logout = useCallback(() => {
-    clearStoredSession();
+  const clearAuthState = useCallback((error = null, clearSession = true) => {
+    if (clearSession) {
+      clearStoredSession();
+    }
+
     setUser(null);
     setRole(null);
     setPermissions([]);
     setIsAuthenticated(false);
-    setAuthError(null);
+    setAuthError(error);
   }, []);
+
+  const logout = useCallback(() => {
+    clearAuthState();
+  }, [clearAuthState]);
 
   const applyUser = useCallback((nextUser) => {
     setUser(nextUser);
     setRole(nextUser.role || null);
-    setPermissions(nextUser.permissions || []);
+    setPermissions(
+      Array.isArray(nextUser.permissions) ? nextUser.permissions : []
+    );
     setIsAuthenticated(true);
     setAuthError(null);
+
     sessionStorage.setItem('user', JSON.stringify(nextUser));
   }, []);
 
   const login = useCallback(async ({ email, password }) => {
-    if (!tenant?.tenantId) {
+    clearAuthState();
+
+    if (tenantLoading || !tenant?.tenantId) {
+      setAuthError('TENANT_UNAVAILABLE');
       throw new Error('Unable to identify your workspace.');
     }
 
-    const response = await loginUser({
-      email,
-      password,
-      hostname: getTenantHostname(),
-    });
+    try {
+      const response = await loginUser({
+        email,
+        password,
+        hostname: getTenantHostname(),
+      });
 
-    const nextUser = normalizeUser(response);
-    const token = response?.data?.accessToken;
+      const nextUser = normalizeUser(response);
+      const token = response?.data?.accessToken;
 
-    if (!nextUser.id || typeof token !== 'string' || !token) {
-      throw new Error('Invalid authentication response.');
+      if (
+        !nextUser.id ||
+        typeof token !== 'string' ||
+        !token
+      ) {
+        throw new Error('Invalid authentication response.');
+      }
+
+      sessionStorage.setItem('user', JSON.stringify(nextUser));
+      sessionStorage.setItem('accessToken', token);
+      sessionStorage.setItem('tenantId', String(tenant.tenantId));
+
+      applyUser(nextUser);
+      return nextUser;
+    } catch (error) {
+      clearAuthState('LOGIN_FAILED');
+      throw error;
     }
-
-    clearStoredSession();
-    sessionStorage.setItem('user', JSON.stringify(nextUser));
-    sessionStorage.setItem('accessToken', token);
-    sessionStorage.setItem('tenantId', String(tenant.tenantId));
-
-    applyUser(nextUser);
-    return nextUser;
-  }, [tenant, applyUser]);
+  }, [tenant, tenantLoading, applyUser, clearAuthState]);
 
   const refreshPermissions = useCallback(async () => {
+    if (tenantLoading) {
+      throw new Error('Workspace is still loading.');
+    }
+
     const session = readStoredSession();
 
+    setPermissions([]);
+    setAuthError(null);
+
     if (!session || !tenant?.tenantId) {
-      logout();
+      clearAuthState('SESSION_INVALID');
       throw new Error('Authentication session is unavailable.');
+    }
+
+    const storedTenantId = sessionStorage.getItem('tenantId');
+
+    if (!isTenantSessionMatch(storedTenantId, session.claims.tenantId, tenant.tenantId)) {
+      clearAuthState('TENANT_MISMATCH');
+
+      const error = new Error('Tenant mismatch detected.');
+      error.code = 'TENANT_MISMATCH';
+      throw error;
     }
 
     try {
@@ -140,11 +162,7 @@ export function AuthProvider({ children }) {
         throw new Error('Invalid current-user response.');
       }
 
-      if (
-        currentUser.tenantId &&
-        String(currentUser.tenantId) !== String(tenant.tenantId)
-      ) {
-        logout();
+      if (String(currentUser.tenantId) !== String(tenant.tenantId)) {
         const error = new Error('Tenant mismatch detected.');
         error.code = 'TENANT_MISMATCH';
         throw error;
@@ -152,56 +170,54 @@ export function AuthProvider({ children }) {
 
       const nextUser = normalizeUser(response, currentUser);
       applyUser(nextUser);
+
       return nextUser;
     } catch (error) {
-      if (error.response?.status === 401) logout();
+      const status = error.response?.status;
+      const code = getErrorCode(error);
 
-      if (error.response?.status === 403) {
-        setAuthError(
-          getErrorCode(error) === 'TENANT_MISMATCH'
-            ? 'TENANT_MISMATCH'
-            : 'FORBIDDEN'
-        );
+      const failureState = getAuthFailureState(status, code);
+
+      if (failureState === 'TENANT_MISMATCH' || failureState === 'SESSION_INVALID' || failureState === 'FORBIDDEN') {
+        clearAuthState(failureState);
+      } else {
+        setPermissions([]);
+        setAuthError(failureState);
       }
 
       throw error;
     }
-  }, [tenant, logout, applyUser]);
+  }, [tenant, tenantLoading, applyUser, clearAuthState]);
 
   useEffect(() => {
-    if (tenantLoading) return;
+    if (tenantLoading) {
+      return undefined;
+    }
 
     let active = true;
 
     async function initializeAuth() {
       setIsLoading(true);
+
       const session = readStoredSession();
 
-      if (!session) {
-        clearStoredSession();
-        if (active) {
-          setUser(null);
-          setRole(null);
-          setPermissions([]);
-          setIsAuthenticated(false);
-          setIsLoading(false);
-        }
+      // Clear previous in-memory authentication before verifying
+      // the stored session against the newly resolved tenant.
+      clearAuthState(null, false);
+
+      if (!session || !tenant?.tenantId) {
+        clearAuthState('SESSION_INVALID');
+
+        if (active) setIsLoading(false);
         return;
       }
 
       const storedTenantId = sessionStorage.getItem('tenantId');
 
-      if (
-        !tenant?.tenantId ||
-        (storedTenantId && storedTenantId !== String(tenant.tenantId)) ||
-        (session.claims.tenantId &&
-          String(session.claims.tenantId) !== String(tenant.tenantId))
-      ) {
-        clearStoredSession();
-        if (active) {
-          setIsAuthenticated(false);
-          setIsLoading(false);
-        }
+      if (!isTenantSessionMatch(storedTenantId, session.claims.tenantId, tenant.tenantId)) {
+        clearAuthState('TENANT_MISMATCH');
+
+        if (active) setIsLoading(false);
         return;
       }
 
@@ -217,38 +233,29 @@ export function AuthProvider({ children }) {
           throw new Error('Invalid current-user response.');
         }
 
-        if (
-          currentUser.tenantId &&
-          String(currentUser.tenantId) !== String(tenant.tenantId)
-        ) {
-          throw Object.assign(new Error('Tenant mismatch detected.'), {
-            code: 'TENANT_MISMATCH',
-          });
+        if (String(currentUser.tenantId) !== String(tenant.tenantId)) {
+          const error = new Error('Tenant mismatch detected.');
+          error.code = 'TENANT_MISMATCH';
+          throw error;
         }
 
-        if (active) applyUser(normalizeUser(response, currentUser));
+        if (active) {
+          applyUser(normalizeUser(response, currentUser));
+        }
       } catch (error) {
-        const status = error.response?.status;
-        const code = getErrorCode(error);
+        if (active) {
+          const status = error.response?.status;
+          const code = getErrorCode(error);
 
-        if (status === 401 || code === 'TENANT_MISMATCH') {
-          clearStoredSession();
-          if (active) {
-            setUser(null);
-            setRole(null);
-            setPermissions([]);
-            setIsAuthenticated(false);
+          if (code === 'TENANT_MISMATCH') {
+            clearAuthState('TENANT_MISMATCH');
+          } else if (status === 401) {
+            clearAuthState('SESSION_INVALID');
+          } else if (status === 403) {
+            clearAuthState('FORBIDDEN');
+          } else {
+            clearAuthState('SESSION_VERIFICATION_FAILED');
           }
-        } else if (status === 403) {
-          if (active) {
-            setAuthError(
-              code === 'TENANT_MISMATCH'
-                ? 'TENANT_MISMATCH'
-                : 'FORBIDDEN'
-            );
-          }
-        } else if (active) {
-          setAuthError('SESSION_VERIFICATION_FAILED');
         }
       } finally {
         if (active) setIsLoading(false);
@@ -256,23 +263,29 @@ export function AuthProvider({ children }) {
     }
 
     initializeAuth();
+
     return () => {
       active = false;
     };
-  }, [tenantLoading, tenant?.tenantId, applyUser]);
+  }, [
+    tenantLoading,
+    tenant?.tenantId,
+    applyUser,
+    clearAuthState,
+  ]);
 
   const hasPermission = useCallback(
-    (permission) => permissions.includes(permission),
-    [permissions]
+    (permission) => !tenantLoading && permissions.includes(permission),
+    [permissions, tenantLoading]
   );
 
   const value = useMemo(() => ({
-    user,
-    role,
-    permissions,
-    isAuthenticated,
-    isLoading,
-    authError,
+    user: tenantLoading ? null : user,
+    role: tenantLoading ? null : role,
+    permissions: tenantLoading ? [] : permissions,
+    isAuthenticated: !tenantLoading && isAuthenticated,
+    isLoading: tenantLoading || isLoading,
+    authError: tenantLoading ? null : authError,
     login,
     logout,
     refreshPermissions,
@@ -284,6 +297,7 @@ export function AuthProvider({ children }) {
     isAuthenticated,
     isLoading,
     authError,
+    tenantLoading,
     login,
     logout,
     refreshPermissions,
@@ -298,7 +312,6 @@ export function AuthProvider({ children }) {
 }
 
 export default AuthContext;
-
 
 
 
