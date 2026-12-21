@@ -33,6 +33,13 @@ const userSchema = new mongoose.Schema(
             required: true
         },
 
+
+        roleId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "Role",
+            default: null
+        },
+
         status: {
             type: String,
             enum: ["active", "inactive"],
@@ -51,6 +58,8 @@ userSchema.index(
     { email: 1 },
     { unique: true }
 );
+
+userSchema.index({ roleId: 1 });
 
 // Export schema for tenant-specific connections.
 module.exports = userSchema;

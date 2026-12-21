@@ -4,6 +4,7 @@ const { comparePassword } = require("../utils/password");
 const { generateAccessToken } = require("../utils/token");
 const { getTenantConnection } = require("../config/tenantConnectionManager");
 const UserSchema = require("../models/User");
+const RoleSchema = require("../models/Role");
 const createTestUserStore = require("../fixtures/testUsers");
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -143,17 +144,33 @@ const getCurrentUser = async (req, res) => {
         }
 
         let user;
+        let assignedRole = null;
 
         if (process.env.NODE_ENV === "test") {
             const testUserStore = await getTestUserStore();
+
             user = await testUserStore.findUserById(
                 tenantId,
                 userId
             );
         } else {
             const tenantConnection = await getTenantConnection(req.tenant);
-            const User = tenantConnection.model("User", UserSchema);
-            user = await User.findById(userId).select("name email role status");
+
+            const User = tenantConnection.models.User ||
+                tenantConnection.model("User", UserSchema);
+
+            const Role = tenantConnection.models.Role ||
+                tenantConnection.model("Role", RoleSchema);
+
+            user = await User.findById(userId)
+                .select("name email role roleId status");
+
+            if (user?.roleId) {
+                assignedRole = await Role.findOne({
+                    _id: user.roleId,
+                    status: "active"
+                }).select("name slug permissions");
+            }
         }
 
         if (!user || user.status !== "active") {
@@ -172,12 +189,17 @@ const getCurrentUser = async (req, res) => {
                     id: user._id,
                     name: user.name,
                     email: user.email,
-                    role: user.role,
+                    role: assignedRole?.slug || user.role,
+                    roleId: assignedRole?._id || user.roleId || null,
+                    roleName: assignedRole?.name || null,
+                    permissions: assignedRole?.permissions || [],
                     tenantId
                 }
             }
         });
     } catch (error) {
+        console.error("Get current user failed:", error.message);
+
         return res.status(500).json({
             success: false,
             code: "AUTH_USER_FETCH_FAILED",

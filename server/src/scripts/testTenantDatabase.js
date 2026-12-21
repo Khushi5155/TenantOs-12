@@ -784,6 +784,9 @@ describe(
                             name: "Acme Admin",
                             email: "admin@acme.com",
                             role: "admin",
+                            roleId: null,
+                            roleName: null,
+                            permissions: [],
                             tenantId: "tenant_acme"
                         });
 
