@@ -1,9 +1,10 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+﻿import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import TenantStatus from './pages/TenantStatus';
 import NotFound from './pages/NotFound';
 import { TenantProvider } from './context/TenantContext';
+import { AuthProvider } from './context/AuthContext';
 import { useTenant } from './hooks/useTenant';
 
 function AppRoutes() {
@@ -27,7 +28,9 @@ export default function App() {
   return (
     <TenantProvider>
       <BrowserRouter>
-        <AppRoutes />
+        <AuthProvider>
+          <AppRoutes />
+        </AuthProvider>
       </BrowserRouter>
     </TenantProvider>
   );
