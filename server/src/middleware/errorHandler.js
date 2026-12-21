@@ -59,7 +59,9 @@ const ERROR_MESSAGES = {
     INVALID_ROLE_REFERENCE: "Valid tenant role identifier is required",
     FEATURE_NOT_FOUND: "Feature flag not found in this tenant workspace",
     PERMISSION_DENIED: "You do not have permission to perform this action",
-    FEATURE_DISABLED: "This feature is disabled for your organization"
+    FORBIDDEN: "You do not have permission to perform this action",
+    UNAUTHORIZED: "Authentication required",
+    FEATURE_DISABLED: "This feature is currently unavailable"
 };
 
 const isTimeoutError = (err) => {
