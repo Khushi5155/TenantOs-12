@@ -639,7 +639,7 @@ describe("Week 3 Phase 4: Dynamic Permission Engine & Middleware (Mocked Offline
                 body: JSON.stringify({ permissions: ["projects.create"] })
             });
             assert.equal(deniedRes.status, 403);
-            assert.equal(deniedRes.body.code, "PERMISSION_DENIED");
+            assert.equal(deniedRes.body.code, "FORBIDDEN");
             assert.equal(controllerExecuted, false);
 
             // 3. Cross-tenant token rejected cleanly

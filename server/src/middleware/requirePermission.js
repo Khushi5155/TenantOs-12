@@ -44,11 +44,13 @@ const requirePermission = (permission, options = {}) => {
                 typeof req.user.userId !== "string" ||
                 !req.user.userId.trim()
             ) {
-                return res.status(401).json({
-                    success: false,
-                    code: "AUTHENTICATION_REQUIRED",
-                    message: "Authentication is required"
-                });
+                return next(
+                    createHttpError(
+                        401,
+                        "UNAUTHORIZED",
+                        "Authentication required"
+                    )
+                );
             }
 
             assertTenantDatabaseContext(req);
@@ -75,37 +77,32 @@ const requirePermission = (permission, options = {}) => {
                 decision.reason === "AUTHENTICATION_REQUIRED" ||
                 decision.reason === "USER_NOT_FOUND"
             ) {
-                return res.status(401).json({
-                    success: false,
-                    code: decision.reason,
-                    message:
-                        decision.reason === "USER_NOT_FOUND"
-                            ? "User account is unavailable"
-                            : "Authentication is required"
-                });
-            }
-
-            if (decision.reason === "USER_INACTIVE") {
-                return res.status(403).json({
-                    success: false,
-                    code: "USER_INACTIVE",
-                    message: "This account is inactive"
-                });
+                return next(
+                    createHttpError(
+                        401,
+                        "UNAUTHORIZED",
+                        "Authentication required"
+                    )
+                );
             }
 
             if (decision.reason === "FEATURE_DISABLED") {
-                return res.status(403).json({
-                    success: false,
-                    code: "FEATURE_DISABLED",
-                    message: "This feature is disabled for your organization"
-                });
+                return next(
+                    createHttpError(
+                        403,
+                        "FEATURE_DISABLED",
+                        "This feature is currently unavailable"
+                    )
+                );
             }
 
-            return res.status(403).json({
-                success: false,
-                code: "PERMISSION_DENIED",
-                message: "You do not have permission to perform this action"
-            });
+            return next(
+                createHttpError(
+                    403,
+                    "FORBIDDEN",
+                    "You do not have permission to perform this action"
+                )
+            );
         } catch (error) {
             return next(error);
         }
