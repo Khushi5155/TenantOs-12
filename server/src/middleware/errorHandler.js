@@ -61,7 +61,25 @@ const ERROR_MESSAGES = {
     PERMISSION_DENIED: "You do not have permission to perform this action",
     FORBIDDEN: "You do not have permission to perform this action",
     UNAUTHORIZED: "Authentication required",
-    FEATURE_DISABLED: "This feature is currently unavailable"
+    FEATURE_DISABLED: "This feature is currently unavailable",
+    ROLE_ALREADY_EXISTS: "A role with this name or slug already exists",
+    ROLE_IN_USE: "Role cannot be deleted while assigned to users or pending invitations",
+    SYSTEM_ROLE_PROTECTED: "System roles cannot be modified or deleted through this operation",
+    INSUFFICIENT_PERMISSION_AUTHORITY: "You cannot grant permissions or roles beyond your own authority",
+    SELF_ROLE_CHANGE_FORBIDDEN: "You cannot change or elevate your own role",
+    LAST_ADMIN_PROTECTED: "Cannot remove or demote the last active tenant administrator",
+    TARGET_USER_NOT_FOUND: "User not found in this tenant workspace",
+    INVALID_USER_REFERENCE: "Valid tenant user identifier is required",
+    USER_ALREADY_EXISTS: "An account with this email already exists in this workspace",
+    INVITATION_NOT_FOUND: "Invitation not found",
+    INVITATION_INVALID_TOKEN: "Invalid invitation token",
+    INVITATION_EXPIRED: "Invitation has expired",
+    INVITATION_REVOKED: "Invitation has already been revoked",
+    INVITATION_ALREADY_ACCEPTED: "Invitation has already been accepted",
+    INVITATION_ALREADY_EXISTS: "A pending invitation already exists for this email",
+    INVITATION_EMAIL_MISMATCH: "Email address does not match this invitation",
+    INVALID_FEATURE_KEY: "Feature key must exist in the centralized feature catalogue",
+    AUDIT_LOG_IMMUTABLE: "Audit log records are immutable and cannot be modified or deleted"
 };
 
 const isTimeoutError = (err) => {
