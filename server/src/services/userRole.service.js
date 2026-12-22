@@ -4,11 +4,13 @@ const {
     getRoleModel,
     assertRoleBelongsToTenant
 } = require("../utils/tenantModels");
+const { runWithTenantTransaction } = require("../utils/tenantTransaction");
 const { isSystemRoleKey } = require("../constants/defaultRolePermissions");
 const {
     resolveActorAuthorityContext,
     assertPermissionSubsetAuthority
 } = require("./rbacAuthority.service");
+const { recordAudit } = require("./audit.service");
 
 const tenantAdminLocks = new Map();
 
@@ -37,39 +39,6 @@ const runWithTenantAdminLock = async (tenantKey, fn) => {
         if (tenantAdminLocks.get(tenantKey) === tail) {
             tenantAdminLocks.delete(tenantKey);
         }
-    }
-};
-
-const runWithOptionalTransaction = async (connection, fn) => {
-    if (!connection || typeof connection.startSession !== "function") {
-        return fn(null);
-    }
-
-    let session = null;
-    try {
-        session = await connection.startSession();
-    } catch {
-        return fn(null);
-    }
-
-    try {
-        let output;
-        await session.withTransaction(async () => {
-            output = await fn(session);
-        });
-        return output;
-    } catch (error) {
-        const message = typeof error?.message === "string" ? error.message : "";
-        if (
-            message.includes("Transaction numbers are only allowed") ||
-            message.includes("does not support transactions") ||
-            error?.codeName === "IllegalOperation"
-        ) {
-            return fn(null);
-        }
-        throw error;
-    } finally {
-        await session.endSession();
     }
 };
 
@@ -147,7 +116,7 @@ const assignUserRole = async (req, targetUserId, { roleId }) => {
     const lockKey = req.tenantConnection.name;
 
     return runWithTenantAdminLock(lockKey, () =>
-        runWithOptionalTransaction(req.tenantConnection, async (session) => {
+        runWithTenantTransaction(req.tenantConnection, async (session) => {
             const sessionOpt = session ? { session } : {};
 
             const targetUser = await User.findById(targetUserId, null, sessionOpt)
@@ -200,6 +169,7 @@ const assignUserRole = async (req, targetUserId, { roleId }) => {
                 }
             }
 
+            const previousRoleId = targetUser.roleId || currentRole?._id || null;
             const nextLegacyRole = isSystemRoleKey(targetRole.slug) ? targetRole.slug : "viewer";
 
             const updated = await User.findOneAndUpdate(
@@ -218,6 +188,35 @@ const assignUserRole = async (req, targetUserId, { roleId }) => {
             )
                 .select("name email role roleId status updatedAt")
                 .lean();
+
+            try {
+                await recordAudit({
+                    req,
+                    action: "USER_ROLE_CHANGED",
+                    targetType: "User",
+                    targetId: updated._id,
+                    details: {
+                        ...(previousRoleId ? { previousRoleId } : {}),
+                        newRoleId: targetRole._id
+                    },
+                    session
+                });
+            } catch (auditError) {
+                if (!session) {
+                    try {
+                        await User.findOneAndUpdate(
+                            { _id: targetUser._id },
+                            {
+                                $set: {
+                                    roleId: targetUser.roleId ?? null,
+                                    role: targetUser.role
+                                }
+                            }
+                        ).select("_id").lean();
+                    } catch {}
+                }
+                throw auditError;
+            }
 
             return {
                 user: {

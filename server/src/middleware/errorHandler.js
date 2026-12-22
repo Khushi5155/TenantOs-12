@@ -78,7 +78,8 @@ const ERROR_MESSAGES = {
     INVITATION_ALREADY_ACCEPTED: "Invitation has already been accepted",
     INVITATION_ALREADY_EXISTS: "A pending invitation already exists for this email",
     INVITATION_EMAIL_MISMATCH: "Email address does not match this invitation",
-    INVALID_FEATURE_KEY: "Feature key must exist in the centralized feature catalogue"
+    INVALID_FEATURE_KEY: "Feature key must exist in the centralized feature catalogue",
+    AUDIT_LOG_IMMUTABLE: "Audit log records are immutable and cannot be modified or deleted"
 };
 
 const isTimeoutError = (err) => {

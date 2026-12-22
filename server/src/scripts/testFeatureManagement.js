@@ -15,6 +15,7 @@ const Tenant = require("../models/Tenant");
 const UserSchema = require("../models/User");
 const RoleSchema = require("../models/Role");
 const FeatureFlagSchema = require("../models/FeatureFlag");
+const AuditLogSchema = require("../models/AuditLog");
 const tenantConnectionManager = require("../config/tenantConnectionManager");
 const { DEFAULT_ROLE_PERMISSIONS } = require("../constants/defaultRolePermissions");
 const { FEATURE_CATALOGUE } = require("../constants/features");
@@ -28,10 +29,24 @@ function createMockConnection(dbName) {
     return conn;
 }
 
-function attachStores(conn, { users = [], roles = [], features = [] }) {
+function attachStores(conn, { users = [], roles = [], features = [], auditLogs = [] }) {
     const User = conn.models.User || conn.model("User", UserSchema);
     const Role = conn.models.Role || conn.model("Role", RoleSchema);
     const FeatureFlag = conn.models.FeatureFlag || conn.model("FeatureFlag", FeatureFlagSchema);
+    const AuditLog = conn.models.AuditLog || conn.model("AuditLog", AuditLogSchema);
+
+    AuditLog.create = async (input) => {
+        const list = Array.isArray(input) ? input : [input];
+        const created = [];
+        for (const item of list) {
+            const doc = new AuditLog(item);
+            await doc.validate();
+            const plain = doc.toObject();
+            auditLogs.push(plain);
+            created.push(plain);
+        }
+        return Array.isArray(input) ? created : created[0];
+    };
 
     User.findById = (id) => ({
         select: () => ({
@@ -49,13 +64,15 @@ function attachStores(conn, { users = [], roles = [], features = [] }) {
     FeatureFlag.findOne = (query = {}) => ({
         select: () => ({
             lean: async () => features.find((f) => f.key === query.key) || null
-        })
+        }),
+        lean: async () => features.find((f) => f.key === query.key) || null
     });
     FeatureFlag.findOneAndUpdate = ({ key }, { $set }) => ({
         lean: async () => {
             const idx = features.findIndex((f) => f.key === key);
             const nextDoc = {
-                ...(idx !== -1 ? features[idx] : { _id: new mongoose.Types.ObjectId() }),
+                _id: features[idx]?._id || new mongoose.Types.ObjectId(),
+                ...(idx !== -1 ? features[idx] : {}),
                 ...$set,
                 updatedAt: new Date()
             };
@@ -134,8 +151,8 @@ describe("Week 3 Phase 6D: Feature Flag Management APIs (Mocked DB)", () => {
     });
 
     beforeEach(() => {
-        acmeFeatures = [{ key: "custom_roles", name: "Custom Roles", enabled: true }];
-        globexFeatures = [{ key: "custom_roles", name: "Custom Roles", enabled: true }];
+        acmeFeatures = [{ _id: new mongoose.Types.ObjectId(), key: "custom_roles", name: "Custom Roles", enabled: true }];
+        globexFeatures = [{ _id: new mongoose.Types.ObjectId(), key: "custom_roles", name: "Custom Roles", enabled: true }];
 
         const acmeRoles = [
             {

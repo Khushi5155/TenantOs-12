@@ -4,6 +4,7 @@ const {
     getUserModel,
     assertRoleBelongsToTenant
 } = require("../utils/tenantModels");
+const { runWithTenantTransaction } = require("../utils/tenantTransaction");
 const { hashInvitationToken } = require("../models/Invitation");
 const { isSystemRoleKey } = require("../constants/defaultRolePermissions");
 const { hashPassword } = require("../utils/password");
@@ -11,6 +12,7 @@ const {
     resolveActorAuthorityContext,
     assertPermissionSubsetAuthority
 } = require("./rbacAuthority.service");
+const { recordAudit } = require("./audit.service");
 
 const createHttpError = (statusCode, code, message) => {
     const error = new Error(message);
@@ -30,39 +32,6 @@ const serializeInvitation = (doc) => ({
     createdAt: doc.createdAt || null,
     updatedAt: doc.updatedAt || null
 });
-
-const runWithOptionalTransaction = async (connection, fn) => {
-    if (!connection || typeof connection.startSession !== "function") {
-        return fn(null);
-    }
-
-    let session = null;
-    try {
-        session = await connection.startSession();
-    } catch {
-        return fn(null);
-    }
-
-    try {
-        let output;
-        await session.withTransaction(async () => {
-            output = await fn(session);
-        });
-        return output;
-    } catch (error) {
-        const message = typeof error?.message === "string" ? error.message : "";
-        if (
-            message.includes("Transaction numbers are only allowed") ||
-            message.includes("does not support transactions") ||
-            error?.codeName === "IllegalOperation"
-        ) {
-            return fn(null);
-        }
-        throw error;
-    } finally {
-        await session.endSession();
-    }
-};
 
 const listInvitations = async (req, { page = 1, limit = 20, skip = 0 } = {}) => {
     const Invitation = getInvitationModel(req);
@@ -104,47 +73,91 @@ const createInvitation = async (req, { email, roleId, expiresInHours }) => {
     const User = getUserModel(req);
     const Invitation = getInvitationModel(req);
 
-    const existingUser = await User.findOne({ email }).lean();
-    if (existingUser) {
-        throw createHttpError(
-            409,
-            "USER_ALREADY_EXISTS",
-            "An account with this email already exists in this workspace"
-        );
-    }
+    return runWithTenantTransaction(req.tenantConnection, async (session) => {
+        const sessionOpt = session ? { session } : {};
 
-    const now = new Date();
-    const existingPending = await Invitation.findOne({ email, status: "pending" });
-    if (existingPending) {
-        if (existingPending.expiresAt instanceof Date && existingPending.expiresAt.getTime() > now.getTime()) {
+        const existingUser = await User.findOne({ email }, null, sessionOpt).lean();
+        if (existingUser) {
             throw createHttpError(
                 409,
-                "INVITATION_ALREADY_EXISTS",
-                "A pending invitation already exists for this email"
+                "USER_ALREADY_EXISTS",
+                "An account with this email already exists in this workspace"
             );
         }
 
-        await Invitation.findByIdAndUpdate(existingPending._id, {
-            $set: { status: "expired" }
-        });
-    }
+        const now = new Date();
+        const existingPending = await Invitation.findOne({ email, status: "pending" }, null, sessionOpt);
+        if (existingPending) {
+            if (existingPending.expiresAt instanceof Date && existingPending.expiresAt.getTime() > now.getTime()) {
+                throw createHttpError(
+                    409,
+                    "INVITATION_ALREADY_EXISTS",
+                    "A pending invitation already exists for this email"
+                );
+            }
 
-    const rawToken = crypto.randomBytes(32).toString("hex");
-    const tokenHash = hashInvitationToken(rawToken);
-    const expiresAt = new Date(now.getTime() + expiresInHours * 60 * 60 * 1000);
+            await Invitation.findByIdAndUpdate(
+                existingPending._id,
+                { $set: { status: "expired" } },
+                sessionOpt
+            );
+        }
 
-    try {
-        const created = await Invitation.create({
-            email,
-            roleId: targetRole._id,
-            tokenHash,
-            expiresAt,
-            status: "pending",
-            invitedBy: actorUserId
-        });
+        const rawToken = crypto.randomBytes(32).toString("hex");
+        const tokenHash = hashInvitationToken(rawToken);
+        const expiresAt = new Date(now.getTime() + expiresInHours * 60 * 60 * 1000);
+
+        let createdPlain;
+        try {
+            const docs = await Invitation.create(
+                [
+                    {
+                        email,
+                        roleId: targetRole._id,
+                        tokenHash,
+                        expiresAt,
+                        status: "pending",
+                        invitedBy: actorUserId
+                    }
+                ],
+                sessionOpt
+            );
+            const created = Array.isArray(docs) ? docs[0] : docs;
+            createdPlain = created.toObject ? created.toObject() : created;
+        } catch (error) {
+            if (error && error.code === 11000) {
+                throw createHttpError(
+                    409,
+                    "INVITATION_ALREADY_EXISTS",
+                    "A pending invitation already exists for this email"
+                );
+            }
+            throw error;
+        }
+
+        try {
+            await recordAudit({
+                req,
+                action: "USER_INVITED",
+                targetType: "Invitation",
+                targetId: createdPlain._id,
+                details: {
+                    invitationRoleId: targetRole._id,
+                    invitedEmail: email
+                },
+                session
+            });
+        } catch (auditError) {
+            if (!session && Invitation.findByIdAndDelete) {
+                try {
+                    await Invitation.findByIdAndDelete(createdPlain._id);
+                } catch {}
+            }
+            throw auditError;
+        }
 
         return {
-            invitation: serializeInvitation(created.toObject ? created.toObject() : created),
+            invitation: serializeInvitation(createdPlain),
             emailDelivery: {
                 sent: false,
                 implemented: false,
@@ -152,16 +165,7 @@ const createInvitation = async (req, { email, roleId, expiresInHours }) => {
                 message: "Invitation persisted in tenant database; email delivery service is not implemented"
             }
         };
-    } catch (error) {
-        if (error && error.code === 11000) {
-            throw createHttpError(
-                409,
-                "INVITATION_ALREADY_EXISTS",
-                "A pending invitation already exists for this email"
-            );
-        }
-        throw error;
-    }
+    });
 };
 
 const acceptInvitation = async (req, { token, email, name, password }) => {
@@ -222,7 +226,7 @@ const acceptInvitation = async (req, { token, email, name, password }) => {
     const passwordHash = await hashPassword(password);
     const legacyRoleSlug = isSystemRoleKey(targetRole.slug) ? targetRole.slug : "viewer";
 
-    return runWithOptionalTransaction(req.tenantConnection, async (session) => {
+    return runWithTenantTransaction(req.tenantConnection, async (session) => {
         const sessionOpt = session ? { session } : {};
 
         const existingUser = await User.findOne({ email: existingInvite.email }, null, sessionOpt).lean();
@@ -279,9 +283,11 @@ const acceptInvitation = async (req, { token, email, name, password }) => {
             createdUser = Array.isArray(docs) ? docs[0] : docs;
         } catch (error) {
             if (!session) {
-                await Invitation.findByIdAndUpdate(existingInvite._id, {
-                    $set: { status: "pending", acceptedAt: null }
-                });
+                try {
+                    await Invitation.findByIdAndUpdate(existingInvite._id, {
+                        $set: { status: "pending", acceptedAt: null }
+                    });
+                } catch {}
             }
             if (error && error.code === 11000) {
                 throw createHttpError(
@@ -291,6 +297,33 @@ const acceptInvitation = async (req, { token, email, name, password }) => {
                 );
             }
             throw error;
+        }
+
+        try {
+            await recordAudit({
+                req,
+                actorId: createdUser._id,
+                action: "INVITATION_ACCEPTED",
+                targetType: "Invitation",
+                targetId: acceptedInvite._id,
+                details: {
+                    invitationRoleId: targetRole._id,
+                    invitedEmail: existingInvite.email
+                },
+                session
+            });
+        } catch (auditError) {
+            if (!session) {
+                try {
+                    if (User.findByIdAndDelete) {
+                        await User.findByIdAndDelete(createdUser._id);
+                    }
+                    await Invitation.findByIdAndUpdate(existingInvite._id, {
+                        $set: { status: "pending", acceptedAt: null }
+                    });
+                } catch {}
+            }
+            throw auditError;
         }
 
         return {
@@ -318,11 +351,7 @@ const revokeInvitation = async (req, invitationId) => {
     }
 
     if (existing.status === "accepted") {
-        throw createHttpError(
-            409,
-            "INVITATION_ALREADY_ACCEPTED",
-            "Accepted invitations cannot be revoked"
-        );
+        throw createHttpError(409, "INVITATION_ALREADY_ACCEPTED", "Accepted invitations cannot be revoked");
     }
 
     if (existing.status === "revoked") {
@@ -337,17 +366,44 @@ const revokeInvitation = async (req, invitationId) => {
         throw createHttpError(400, "INVITATION_EXPIRED", "Expired invitations cannot be revoked");
     }
 
-    const revoked = await Invitation.findOneAndUpdate(
-        { _id: existing._id, status: "pending" },
-        { $set: { status: "revoked" } },
-        { new: true }
-    ).lean();
+    return runWithTenantTransaction(req.tenantConnection, async (session) => {
+        const sessionOpt = session ? { session } : {};
 
-    if (!revoked) {
-        throw createHttpError(409, "INVITATION_REVOKED", "Invitation is no longer pending");
-    }
+        const revoked = await Invitation.findOneAndUpdate(
+            { _id: existing._id, status: "pending" },
+            { $set: { status: "revoked" } },
+            { new: true, ...sessionOpt }
+        ).lean();
 
-    return serializeInvitation(revoked);
+        if (!revoked) {
+            throw createHttpError(409, "INVITATION_REVOKED", "Invitation is no longer pending");
+        }
+
+        try {
+            await recordAudit({
+                req,
+                action: "INVITATION_REVOKED",
+                targetType: "Invitation",
+                targetId: revoked._id,
+                details: {
+                    invitationRoleId: existing.roleId,
+                    invitedEmail: existing.email
+                },
+                session
+            });
+        } catch (auditError) {
+            if (!session) {
+                try {
+                    await Invitation.findByIdAndUpdate(existing._id, {
+                        $set: { status: "pending" }
+                    });
+                } catch {}
+            }
+            throw auditError;
+        }
+
+        return serializeInvitation(revoked);
+    });
 };
 
 module.exports = {

@@ -4,7 +4,9 @@ const {
     getFeatureMetadata
 } = require("../constants/features");
 const { getFeatureFlagModel } = require("../utils/tenantModels");
+const { runWithTenantTransaction } = require("../utils/tenantTransaction");
 const { resolveActorAuthorityContext } = require("./rbacAuthority.service");
+const { recordAudit } = require("./audit.service");
 
 const createHttpError = (statusCode, code, message) => {
     const error = new Error(message);
@@ -61,33 +63,74 @@ const updateFeatureFlag = async (req, key, body) => {
     const { actorUserId } = await resolveActorAuthorityContext(req);
     const FeatureFlag = getFeatureFlagModel(req);
 
-    const updated = await FeatureFlag.findOneAndUpdate(
-        { key: normalizedKey },
-        {
-            $set: {
-                key: normalizedKey,
-                name: metadata.name,
-                description: metadata.description,
-                enabled: body.enabled,
-                updatedBy: actorUserId
-            }
-        },
-        {
-            upsert: true,
-            new: true,
-            runValidators: true,
-            setDefaultsOnInsert: true
-        }
-    ).lean();
+    return runWithTenantTransaction(req.tenantConnection, async (session) => {
+        const sessionOpt = session ? { session } : {};
+        const previousDoc = await FeatureFlag.findOne({ key: normalizedKey }, null, sessionOpt).lean();
 
-    return {
-        key: updated.key,
-        name: updated.name,
-        description: updated.description,
-        enabled: updated.enabled === true,
-        updatedBy: updated.updatedBy || null,
-        updatedAt: updated.updatedAt || null
-    };
+        const updated = await FeatureFlag.findOneAndUpdate(
+            { key: normalizedKey },
+            {
+                $set: {
+                    key: normalizedKey,
+                    name: metadata.name,
+                    description: metadata.description,
+                    enabled: body.enabled,
+                    updatedBy: actorUserId
+                }
+            },
+            {
+                upsert: true,
+                new: true,
+                runValidators: true,
+                setDefaultsOnInsert: true,
+                ...sessionOpt
+            }
+        ).lean();
+
+        try {
+            await recordAudit({
+                req,
+                action: body.enabled ? "FEATURE_ENABLED" : "FEATURE_DISABLED",
+                targetType: "FeatureFlag",
+                targetId: updated._id,
+                details: {
+                    featureKey: normalizedKey,
+                    enabled: body.enabled,
+                    previousEnabled: previousDoc ? previousDoc.enabled === true : false,
+                    newEnabled: body.enabled
+                },
+                session
+            });
+        } catch (auditError) {
+            if (!session) {
+                try {
+                    if (previousDoc) {
+                        await FeatureFlag.findOneAndUpdate(
+                            { key: normalizedKey },
+                            {
+                                $set: {
+                                    enabled: previousDoc.enabled,
+                                    updatedBy: previousDoc.updatedBy || null
+                                }
+                            }
+                        ).lean();
+                    } else if (FeatureFlag.deleteOne) {
+                        await FeatureFlag.deleteOne({ key: normalizedKey });
+                    }
+                } catch {}
+            }
+            throw auditError;
+        }
+
+        return {
+            key: updated.key,
+            name: updated.name,
+            description: updated.description,
+            enabled: updated.enabled === true,
+            updatedBy: updated.updatedBy || null,
+            updatedAt: updated.updatedAt || null
+        };
+    });
 };
 
 module.exports = {

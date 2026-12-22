@@ -14,6 +14,7 @@ if (!process.env.JWT_ACCESS_SECRET) {
 const Tenant = require("../models/Tenant");
 const UserSchema = require("../models/User");
 const RoleSchema = require("../models/Role");
+const AuditLogSchema = require("../models/AuditLog");
 const tenantConnectionManager = require("../config/tenantConnectionManager");
 const { DEFAULT_ROLE_PERMISSIONS } = require("../constants/defaultRolePermissions");
 const { generateAccessToken } = require("../utils/token");
@@ -26,9 +27,23 @@ function createMockConnection(dbName) {
     return conn;
 }
 
-function attachStores(conn, { users = [], roles = [] }) {
+function attachStores(conn, { users = [], roles = [], auditLogs = [] }) {
     const User = conn.models.User || conn.model("User", UserSchema);
     const Role = conn.models.Role || conn.model("Role", RoleSchema);
+    const AuditLog = conn.models.AuditLog || conn.model("AuditLog", AuditLogSchema);
+
+    AuditLog.create = async (input) => {
+        const list = Array.isArray(input) ? input : [input];
+        const created = [];
+        for (const item of list) {
+            const doc = new AuditLog(item);
+            await doc.validate();
+            const plain = doc.toObject();
+            auditLogs.push(plain);
+            created.push(plain);
+        }
+        return Array.isArray(input) ? created : created[0];
+    };
 
     const matchesAdminFilter = (u, query) => {
         if (query.status && u.status !== query.status) return false;

@@ -16,6 +16,7 @@ const UserSchema = require("../models/User");
 const RoleSchema = require("../models/Role");
 const InvitationSchema = require("../models/Invitation");
 const FeatureFlagSchema = require("../models/FeatureFlag");
+const AuditLogSchema = require("../models/AuditLog");
 const tenantConnectionManager = require("../config/tenantConnectionManager");
 const { DEFAULT_ROLE_PERMISSIONS } = require("../constants/defaultRolePermissions");
 const { generateAccessToken } = require("../utils/token");
@@ -28,11 +29,25 @@ function createMockConnection(dbName) {
     return conn;
 }
 
-function attachStores(conn, { users = [], roles = [], invitations = [], features = [] }) {
+function attachStores(conn, { users = [], roles = [], invitations = [], features = [], auditLogs = [] }) {
     const User = conn.models.User || conn.model("User", UserSchema);
     const Role = conn.models.Role || conn.model("Role", RoleSchema);
     const Invitation = conn.models.Invitation || conn.model("Invitation", InvitationSchema);
     const FeatureFlag = conn.models.FeatureFlag || conn.model("FeatureFlag", FeatureFlagSchema);
+    const AuditLog = conn.models.AuditLog || conn.model("AuditLog", AuditLogSchema);
+
+    AuditLog.create = async (input) => {
+        const list = Array.isArray(input) ? input : [input];
+        const created = [];
+        for (const item of list) {
+            const doc = new AuditLog(item);
+            await doc.validate();
+            const plain = doc.toObject();
+            auditLogs.push(plain);
+            created.push(plain);
+        }
+        return Array.isArray(input) ? created : created[0];
+    };
 
     User.findById = (id) => ({
         select: () => ({
@@ -98,12 +113,17 @@ function attachStores(conn, { users = [], roles = [], invitations = [], features
         }),
         lean: async () => roles.find((r) => matchRoleQuery(r, query)) || null
     });
-    Role.create = async (payload) => {
-        const doc = new Role(payload);
-        await doc.validate();
-        const plain = doc.toObject();
-        roles.push(plain);
-        return plain;
+    Role.create = async (input) => {
+        const list = Array.isArray(input) ? input : [input];
+        const created = [];
+        for (const payload of list) {
+            const doc = new Role(payload);
+            await doc.validate();
+            const plain = doc.toObject();
+            roles.push(plain);
+            created.push(plain);
+        }
+        return Array.isArray(input) ? created : created[0];
     };
     Role.findByIdAndUpdate = (id, { $set }) => ({
         lean: async () => {
