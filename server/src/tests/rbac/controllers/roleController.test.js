@@ -32,7 +32,10 @@ const makeRole = (overrides = {}) => ({
     isDefault: false,
     status: "active",
     activityVersion: 0,
-    save: async function () { return this; },
+    save: async function (options) {
+        state.roleSaveOptions = options;
+        return this;
+    },
     deleteOne: async function () { state.deleted = true; },
     ...overrides
 });
@@ -42,7 +45,10 @@ const query = (value) => ({
     sort() { return this; },
     skip() { return this; },
     limit() { return this; },
-    session() { return this; },
+    session(session) {
+        state.findSession = session;
+        return this;
+    },
     lean() {
         return Promise.resolve(value);
     },
@@ -163,6 +169,8 @@ beforeEach(() => {
     state.lockFilter = null;
     state.lockUpdate = null;
     state.lockOptions = null;
+    state.findSession = null;
+    state.roleSaveOptions = null;
 });
 
 test("lists tenant roles with pagination metadata", async () => {
@@ -403,13 +411,22 @@ test("updates custom role and writes audit entry", async () => {
         "projects.create"
     ]);
     assert.equal(state.auditEntries[0].action, "ROLE_UPDATED");
+    assert.equal(state.lockFilter._id.toString(), ROLE_ID.toString());
+    assert.deepEqual(state.lockUpdate, {
+        $inc: { activityVersion: 1 }
+    });
+    assert.equal(state.role.activityVersion, 1);
+    assert.ok(state.findSession);
+    assert.equal(state.lockOptions.session, state.findSession);
+    assert.equal(state.roleSaveOptions.session, state.findSession);
+    assert.equal(state.auditOptions.session, state.findSession);
     assert.deepEqual(
         state.auditEntries[0].details.changedPermissions,
         ["projects.create"]
     );
 });
 
-test("prevents deletion of roles assigned to users", async () => {
+test("prevents deletion of assigned roles and rolls back the role lock", async () => {
     state.assignedUsers = 2;
     const res = makeResponse();
 
@@ -418,6 +435,10 @@ test("prevents deletion of roles assigned to users", async () => {
     assert.equal(res.statusCode, 409);
     assert.equal(res.body.code, "ROLE_IN_USE");
     assert.equal(state.deleted, false);
+    assert.equal(state.role.activityVersion, 0);
+    assert.equal(state.transactionStarted, 1);
+    assert.equal(state.transactionCommitted, 0);
+    assert.equal(state.sessionEnded, 1);
 });
 
 test("deletes an unused custom role and writes audit entry", async () => {

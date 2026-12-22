@@ -61,6 +61,13 @@ async function writeAudit(
     }], { session });
 }
 
+function createInvitationError(code, statusCode, message) {
+    const error = new Error(message);
+    error.code = code;
+    error.statusCode = statusCode;
+    return error;
+}
+
 function respondError(res, error) {
     const status = error.statusCode || (error.code === 11000 ? 409 : 500);
 
@@ -69,9 +76,74 @@ function respondError(res, error) {
         code: error.code === 11000
             ? "INVITATION_ALREADY_EXISTS"
             : error.code || "INVITATION_OPERATION_FAILED",
-        message: status >= 500
+        message: status >= 500 || error.code === 11000
             ? "Unable to complete invitation operation"
             : error.message
+    });
+}
+
+/**
+ * Expires an old pending invitation under its original role lock.
+ * The invitation is re-read inside the transaction to handle concurrent
+ * acceptance, revocation, or another cleanup operation safely.
+ */
+async function expirePendingInvitation(req, Invitation, Role, pendingInvitation) {
+    if (!pendingInvitation) return;
+
+    const expiresAt = new Date(pendingInvitation.expiresAt);
+
+    if (
+        !Number.isFinite(expiresAt.getTime()) ||
+        expiresAt > new Date()
+    ) {
+        return;
+    }
+
+    await withTransaction(req, async (session) => {
+        const role = await lockRoleForMutation(
+            Role,
+            pendingInvitation.roleId,
+            session
+        );
+
+        if (!role) {
+            throw createInvitationError(
+                "INVITATION_ROLE_NOT_FOUND",
+                409,
+                "Cannot expire an invitation whose role no longer exists"
+            );
+        }
+
+        const current = await Invitation.findById(
+            pendingInvitation._id
+        ).session(session);
+
+        if (!current || current.status !== "pending") {
+            return;
+        }
+
+        if (new Date(current.expiresAt) > new Date()) {
+            return;
+        }
+
+        if (String(current.roleId) !== String(pendingInvitation.roleId)) {
+            throw createInvitationError(
+                "INVITATION_ROLE_CHANGED",
+                409,
+                "Invitation role changed during expiry"
+            );
+        }
+
+        current.status = "expired";
+        await current.save({ session });
+
+        await writeAudit(
+            req,
+            session,
+            "INVITATION_EXPIRED",
+            "Invitation",
+            current._id
+        );
     });
 }
 
@@ -83,7 +155,8 @@ const createInvitation = async (req, res) => {
         if (
             typeof email !== "string" ||
             !EMAIL_PATTERN.test(email.trim()) ||
-            typeof roleId !== "string"
+            typeof roleId !== "string" ||
+            !/^[a-f\d]{24}$/i.test(roleId)
         ) {
             return res.status(400).json({
                 success: false,
@@ -100,11 +173,29 @@ const createInvitation = async (req, res) => {
         const Invitation = getInvitationModel(req);
         const User = getUserModel(req);
 
+        // Clean up an expired pending invitation before checking the
+        // partial unique index constraint in the creation transaction.
+        const pendingInvitation = await Invitation.findOne({
+            email: normalizedEmail,
+            status: "pending"
+        });
+
+        await expirePendingInvitation(
+            req,
+            Invitation,
+            Role,
+            pendingInvitation
+        );
+
         const result = await withTransaction(req, async (session) => {
             const role = await lockRoleForMutation(Role, roleId, session);
 
             if (!role || role.status !== "active") {
-                return { error: "ROLE_NOT_FOUND" };
+                throw createInvitationError(
+                    "ROLE_NOT_FOUND",
+                    404,
+                    "Active role not found"
+                );
             }
 
             const existingUser = await User.findOne({
@@ -112,7 +203,11 @@ const createInvitation = async (req, res) => {
             }).session(session);
 
             if (existingUser) {
-                return { error: "USER_ALREADY_EXISTS" };
+                throw createInvitationError(
+                    "USER_ALREADY_EXISTS",
+                    409,
+                    "A user with this email already exists"
+                );
             }
 
             const existingInvitation = await Invitation.findOne({
@@ -121,7 +216,11 @@ const createInvitation = async (req, res) => {
             }).session(session);
 
             if (existingInvitation) {
-                return { error: "INVITATION_ALREADY_PENDING" };
+                throw createInvitationError(
+                    "INVITATION_ALREADY_PENDING",
+                    409,
+                    "A pending invitation already exists for this email"
+                );
             }
 
             const [invitation] = await Invitation.create([{
@@ -223,7 +322,11 @@ const acceptInvitation = async (req, res) => {
             );
 
             if (!role || role.status !== "active") {
-                return { error: "INVITATION_ROLE_UNAVAILABLE" };
+                throw createInvitationError(
+                    "INVITATION_ROLE_UNAVAILABLE",
+                    400,
+                    "The invitation role is no longer available"
+                );
             }
 
             const existingUser = await User.findOne({
@@ -231,7 +334,11 @@ const acceptInvitation = async (req, res) => {
             }).session(session);
 
             if (existingUser) {
-                return { error: "USER_ALREADY_EXISTS" };
+                throw createInvitationError(
+                    "USER_ALREADY_EXISTS",
+                    409,
+                    "An account already exists for this invitation email"
+                );
             }
 
             const legacyRoles = ["admin", "manager", "viewer"];
@@ -328,7 +435,13 @@ const revokeInvitation = async (req, res) => {
                 session
             );
 
-            if (!role) return { error: "INVITATION_ROLE_NOT_FOUND" };
+            if (!role) {
+                throw createInvitationError(
+                    "INVITATION_ROLE_NOT_FOUND",
+                    409,
+                    "Invitation role is unavailable"
+                );
+            }
 
             invitation.status = "revoked";
             await invitation.save({ session });

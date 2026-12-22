@@ -6,8 +6,10 @@ const permissionService = require("../../../services/permission.service");
 
 let decision;
 let serviceError = false;
+let serviceCallCount = 0;
 
 permissionService.hasPermission = async () => {
+    serviceCallCount++;
     if (serviceError) {
         throw new Error("Simulated authorization database failure");
     }
@@ -50,6 +52,8 @@ const makeResponse = () => {
 };
 
 beforeEach(() => {
+    serviceCallCount = 0;
+    serviceError = false;
     decision = {
         allowed: true,
         reason: "AUTHORIZED",
@@ -173,4 +177,59 @@ test("forwards unexpected authorization service errors", async () => {
     );
 
     serviceError = false;
+});
+
+
+test("returns 403 when authenticated user is inactive", async () => {
+    decision = {
+        allowed: false,
+        reason: "USER_INACTIVE"
+    };
+
+    const req = makeRequest();
+    const res = makeResponse();
+
+    await requirePermission("dashboard.view")(req, res, () => {
+        assert.fail("Inactive user must not reach controller");
+    });
+
+    assert.equal(res.statusCode, 403);
+    assert.equal(res.body.code, "USER_INACTIVE");
+});
+
+test("returns 401 when user does not exist in tenant database", async () => {
+    decision = {
+        allowed: false,
+        reason: "USER_NOT_FOUND"
+    };
+
+    const req = makeRequest();
+    const res = makeResponse();
+
+    await requirePermission("dashboard.view")(req, res, () => {
+        assert.fail("Missing user must not reach controller");
+    });
+
+    assert.equal(res.statusCode, 401);
+    assert.equal(res.body.code, "USER_NOT_FOUND");
+});
+
+test("rejects invalid feature configuration before authorization lookup", async () => {
+    const req = makeRequest();
+    const res = makeResponse();
+    let receivedError;
+
+    await requirePermission("dashboard.view", {
+        featureKey: "invalid_feature"
+    })(req, res, (error) => {
+        receivedError = error;
+    });
+
+    assert.equal(receivedError.statusCode, 500);
+    assert.equal(
+        receivedError.code,
+        "INVALID_PERMISSION_CONFIGURATION"
+    );
+    assert.equal(serviceCallCount, 0);
+    assert.equal(res.statusCode, null);
 });

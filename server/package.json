@@ -7,7 +7,7 @@
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
     "seed:tenants": "node src/scripts/seedTenants.js",
-    "test": "node --test src/scripts/testWeek1Backend.js src/scripts/testTenantDatabase.js src/tests/authMiddleware.test.js src/tests/rbac/database/schemaValidation.test.js src/tests/rbac/services/permissionService.test.js src/tests/rbac/middleware/requirePermission.test.js src/tests/rbac/services/roleSeedService.test.js src/tests/rbac/controllers/roleController.test.js",
+    "test": "node --test src/scripts/testWeek1Backend.js src/scripts/testTenantDatabase.js src/tests/authMiddleware.test.js src/tests/rbac/database/schemaValidation.test.js src/tests/rbac/services/permissionService.test.js src/tests/rbac/middleware/requirePermission.test.js src/tests/rbac/services/roleSeedService.test.js src/tests/rbac/services/defaultRolePermissions.test.js src/tests/rbac/controllers/roleController.test.js src/tests/rbac/controllers/invitationController.test.js src/tests/rbac/controllers/userController.test.js src/tests/authController.test.js",
     "test:backend": "node --test src/scripts/testWeek1Backend.js",
     "test:tenant-db": "node --test src/scripts/testTenantDatabase.js",
     "test:tenant-connections": "node src/scripts/testTenantConnections.js",
@@ -19,7 +19,7 @@
     "test:auth-fixtures": "node src/scripts/testUserFixtures.js",
     "test:auth": "node --test src/tests/authMiddleware.test.js",
     "test:rbac-schema": "node --test src/tests/rbac/database/schemaValidation.test.js",
-    "test:rbac": "node --test src/tests/rbac/database/schemaValidation.test.js src/tests/rbac/services/permissionService.test.js src/tests/rbac/services/roleSeedService.test.js src/tests/rbac/middleware/requirePermission.test.js src/tests/rbac/controllers/roleController.test.js"
+    "test:rbac": "node --test src/tests/rbac/database/schemaValidation.test.js src/tests/rbac/services/permissionService.test.js src/tests/rbac/services/roleSeedService.test.js src/tests/rbac/services/defaultRolePermissions.test.js src/tests/rbac/middleware/requirePermission.test.js src/tests/rbac/controllers/roleController.test.js src/tests/rbac/controllers/invitationController.test.js src/tests/rbac/controllers/userController.test.js"
   },
   "keywords": [
     "tenantos",

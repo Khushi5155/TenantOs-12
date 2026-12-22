@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Layers, Building2, ShieldCheck, ArrowRight, Mail, Lock, Eye, EyeOff, LoaderCircle, AlertCircle } from 'lucide-react';
 import { useTenant } from '../hooks/useTenant';
-import { loginUser } from '../services/tenantService';
+import { useAuth } from '../hooks/useAuth';
 import getTenantHostname from '../utils/getTenantHostname';
 import { sanitizeHexColor, getSafeLogoUrl } from '../utils/branding';
 import '../styles/Login.css';
@@ -12,12 +12,22 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export default function Login() {
   const { tenant } = useTenant();
   const navigate = useNavigate();
+  const location = useLocation();
+  const { login, isAuthenticated } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const company = tenant?.companyName || 'Workspace';
+  if (isAuthenticated) {
+    return (
+      <Navigate
+        to={location.state?.from || "/dashboard"}
+        replace
+      />
+    );
+  }
   const hostname = getTenantHostname();
   const primary = sanitizeHexColor(tenant?.branding?.primaryColor, '#2563eb');
   const secondary = sanitizeHexColor(tenant?.branding?.secondaryColor, '#f8fafc');
@@ -31,14 +41,9 @@ export default function Login() {
     if (!EMAIL_PATTERN.test(trimmedEmail) || !password) { setError('Enter a valid email and password.'); return; }
     setBusy(true);
     try {
-      const response = await loginUser({ email: trimmedEmail, password, hostname });
-      const user = response?.data?.user;
-      const token = response?.data?.accessToken;
-      if (response?.success === false || !user || typeof token !== 'string' || !token) throw new Error('Invalid response');
-      sessionStorage.setItem('user', JSON.stringify(user));
-      sessionStorage.setItem('accessToken', token);
-      sessionStorage.setItem('tenantId', String(tenant.tenantId));
-      navigate('/dashboard', { replace: true });
+      await login({ email: trimmedEmail, password, hostname });
+      const destination = location.state?.from || '/dashboard';
+      navigate(destination, { replace: true });
     } catch (err) {
       const status = err.response?.status;
       setError(status === 401 ? 'Incorrect email or password.' : status === 403 ? 'You do not have access to this workspace.' : status === 429 ? 'Too many attempts. Try again later.' : status === 503 ? 'Workspace authentication is temporarily unavailable.' : err.code === 'ERR_NETWORK' ? 'Unable to connect. Check your connection.' : 'Unable to sign in. Please try again.');

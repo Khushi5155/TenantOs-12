@@ -570,14 +570,13 @@ const deleteRole = async (req, res, next) => {
             ]);
 
             if (assignedUsers > 0 || pendingInvitations > 0) {
-                return {
-                    error: {
-                        status: 409,
-                        code: "ROLE_IN_USE",
-                        message: "Role cannot be deleted while users or pending invitations reference it",
-                        data: { assignedUsers, pendingInvitations }
-                    }
-                };
+                const error = new Error(
+                    "Role cannot be deleted while users or pending invitations reference it"
+                );
+                error.statusCode = 409;
+                error.code = "ROLE_IN_USE";
+                error.data = { assignedUsers, pendingInvitations };
+                throw error;
             }
 
             const roleSnapshot = {
@@ -613,6 +612,15 @@ const deleteRole = async (req, res, next) => {
             message: "Role deleted successfully"
         });
     } catch (error) {
+        if (error.code === "ROLE_IN_USE") {
+            return res.status(409).json({
+                success: false,
+                code: error.code,
+                message: error.message,
+                data: error.data
+            });
+        }
+
         sendError(error, next);
     }
 };

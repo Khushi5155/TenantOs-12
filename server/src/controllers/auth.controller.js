@@ -6,6 +6,7 @@ const { getTenantConnection } = require("../config/tenantConnectionManager");
 const UserSchema = require("../models/User");
 const RoleSchema = require("../models/Role");
 const createTestUserStore = require("../fixtures/testUsers");
+const { isSystemRoleKey } = require("../constants/defaultRolePermissions");
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -130,6 +131,25 @@ const login = async (req, res, next) => {
     }
 };
 
+
+const resolveCurrentUserRole = async ({ Role, user }) => {
+    if (user.roleId) {
+        return Role.findOne({
+            _id: user.roleId,
+            status: "active"
+        }).select("name slug permissions");
+    }
+
+    if (!isSystemRoleKey(user.role)) {
+        return null;
+    }
+
+    return Role.findOne({
+        slug: user.role.trim().toLowerCase(),
+        status: "active"
+    }).select("name slug permissions");
+};
+
 const getCurrentUser = async (req, res) => {
     try {
         const tenantId = req.user?.tenantId;
@@ -165,11 +185,11 @@ const getCurrentUser = async (req, res) => {
             user = await User.findById(userId)
                 .select("name email role roleId status");
 
-            if (user?.roleId) {
-                assignedRole = await Role.findOne({
-                    _id: user.roleId,
-                    status: "active"
-                }).select("name slug permissions");
+            if (user) {
+                assignedRole = await resolveCurrentUserRole({
+                    Role,
+                    user
+                });
             }
         }
 
@@ -210,5 +230,6 @@ const getCurrentUser = async (req, res) => {
 
 module.exports = {
     login,
-    getCurrentUser
+    getCurrentUser,
+    resolveCurrentUserRole
 };
