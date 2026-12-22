@@ -1,0 +1,247 @@
+const mongoose = require("mongoose");
+const {
+    getUserModel,
+    getRoleModel,
+    assertRoleBelongsToTenant
+} = require("../utils/tenantModels");
+const { isSystemRoleKey } = require("../constants/defaultRolePermissions");
+const {
+    resolveActorAuthorityContext,
+    assertPermissionSubsetAuthority
+} = require("./rbacAuthority.service");
+
+const tenantAdminLocks = new Map();
+
+const createHttpError = (statusCode, code, message) => {
+    const error = new Error(message);
+    error.statusCode = statusCode;
+    error.code = code;
+    return error;
+};
+
+const runWithTenantAdminLock = async (tenantKey, fn) => {
+    const previous = tenantAdminLocks.get(tenantKey) || Promise.resolve();
+    let releaseCurrent;
+    const current = new Promise((resolve) => {
+        releaseCurrent = resolve;
+    });
+
+    const tail = previous.then(() => current);
+    tenantAdminLocks.set(tenantKey, tail);
+
+    await previous;
+    try {
+        return await fn();
+    } finally {
+        releaseCurrent();
+        if (tenantAdminLocks.get(tenantKey) === tail) {
+            tenantAdminLocks.delete(tenantKey);
+        }
+    }
+};
+
+const runWithOptionalTransaction = async (connection, fn) => {
+    if (!connection || typeof connection.startSession !== "function") {
+        return fn(null);
+    }
+
+    let session = null;
+    try {
+        session = await connection.startSession();
+    } catch {
+        return fn(null);
+    }
+
+    try {
+        let output;
+        await session.withTransaction(async () => {
+            output = await fn(session);
+        });
+        return output;
+    } catch (error) {
+        const message = typeof error?.message === "string" ? error.message : "";
+        if (
+            message.includes("Transaction numbers are only allowed") ||
+            message.includes("does not support transactions") ||
+            error?.codeName === "IllegalOperation"
+        ) {
+            return fn(null);
+        }
+        throw error;
+    } finally {
+        await session.endSession();
+    }
+};
+
+const resolveCurrentUserRoleRecord = async (Role, targetUser, sessionOpt = {}) => {
+    if (targetUser.roleId !== undefined && targetUser.roleId !== null) {
+        if (!mongoose.Types.ObjectId.isValid(targetUser.roleId)) {
+            return null;
+        }
+        return Role.findById(targetUser.roleId, null, sessionOpt)
+            .select("name slug permissions isSystem status")
+            .lean();
+    }
+
+    if (isSystemRoleKey(targetUser.role)) {
+        return Role.findOne({ slug: targetUser.role.trim().toLowerCase() }, null, sessionOpt)
+            .select("name slug permissions isSystem status")
+            .lean();
+    }
+
+    return null;
+};
+
+const getUserRole = async (req, targetUserId) => {
+    const User = getUserModel(req);
+    const Role = getRoleModel(req);
+
+    const targetUser = await User.findById(targetUserId)
+        .select("name email role roleId status createdAt updatedAt")
+        .lean();
+
+    if (!targetUser) {
+        throw createHttpError(404, "TARGET_USER_NOT_FOUND", "User not found in this tenant workspace");
+    }
+
+    const assignedRole = await resolveCurrentUserRoleRecord(Role, targetUser);
+
+    return {
+        user: {
+            id: targetUser._id,
+            name: targetUser.name,
+            email: targetUser.email,
+            status: targetUser.status,
+            roleId: targetUser.roleId || null,
+            legacyRole: targetUser.role
+        },
+        role: assignedRole
+            ? {
+                  id: assignedRole._id,
+                  name: assignedRole.name,
+                  slug: assignedRole.slug,
+                  permissions: [...(assignedRole.permissions || [])],
+                  isSystem: Boolean(assignedRole.isSystem),
+                  status: assignedRole.status
+              }
+            : null
+    };
+};
+
+const assignUserRole = async (req, targetUserId, { roleId }) => {
+    const { actorUserId, actorPermissionSet } = await resolveActorAuthorityContext(req);
+
+    if (String(actorUserId) === String(targetUserId)) {
+        throw createHttpError(
+            403,
+            "SELF_ROLE_CHANGE_FORBIDDEN",
+            "You cannot change or elevate your own role"
+        );
+    }
+
+    const targetRole = await assertRoleBelongsToTenant(req, roleId);
+    assertPermissionSubsetAuthority(actorPermissionSet, targetRole.permissions);
+
+    const User = getUserModel(req);
+    const Role = getRoleModel(req);
+    const lockKey = req.tenantConnection.name;
+
+    return runWithTenantAdminLock(lockKey, () =>
+        runWithOptionalTransaction(req.tenantConnection, async (session) => {
+            const sessionOpt = session ? { session } : {};
+
+            const targetUser = await User.findById(targetUserId, null, sessionOpt)
+                .select("name email role roleId status")
+                .lean();
+
+            if (!targetUser) {
+                throw createHttpError(
+                    404,
+                    "TARGET_USER_NOT_FOUND",
+                    "User not found in this tenant workspace"
+                );
+            }
+
+            const currentRole = await resolveCurrentUserRoleRecord(Role, targetUser, sessionOpt);
+            if (currentRole && Array.isArray(currentRole.permissions)) {
+                assertPermissionSubsetAuthority(actorPermissionSet, currentRole.permissions);
+            }
+
+            const adminRole = await Role.findOne(
+                { slug: "admin", isSystem: true, status: "active" },
+                null,
+                sessionOpt
+            )
+                .select("_id slug")
+                .lean();
+
+            const targetIsActiveAdmin =
+                targetUser.status === "active" &&
+                ((adminRole && targetUser.roleId && String(targetUser.roleId) === String(adminRole._id)) ||
+                    (!targetUser.roleId && targetUser.role === "admin"));
+
+            const nextIsAdmin = adminRole && String(targetRole._id) === String(adminRole._id);
+
+            if (targetIsActiveAdmin && !nextIsAdmin) {
+                const adminQuery = {
+                    status: "active",
+                    $or: adminRole
+                        ? [{ roleId: adminRole._id }, { roleId: null, role: "admin" }]
+                        : [{ roleId: null, role: "admin" }]
+                };
+
+                const activeAdminCount = await User.countDocuments(adminQuery, sessionOpt);
+                if (activeAdminCount <= 1) {
+                    throw createHttpError(
+                        409,
+                        "LAST_ADMIN_PROTECTED",
+                        "Cannot remove or demote the last active tenant administrator"
+                    );
+                }
+            }
+
+            const nextLegacyRole = isSystemRoleKey(targetRole.slug) ? targetRole.slug : "viewer";
+
+            const updated = await User.findOneAndUpdate(
+                { _id: targetUser._id },
+                {
+                    $set: {
+                        roleId: targetRole._id,
+                        role: nextLegacyRole
+                    }
+                },
+                {
+                    new: true,
+                    runValidators: true,
+                    ...sessionOpt
+                }
+            )
+                .select("name email role roleId status updatedAt")
+                .lean();
+
+            return {
+                user: {
+                    id: updated._id,
+                    name: updated.name,
+                    email: updated.email,
+                    status: updated.status,
+                    roleId: updated.roleId,
+                    legacyRole: updated.role,
+                    updatedAt: updated.updatedAt || null
+                },
+                role: {
+                    id: targetRole._id,
+                    name: targetRole.name,
+                    slug: targetRole.slug,
+                    permissions: [...targetRole.permissions],
+                    isSystem: Boolean(targetRole.isSystem)
+                }
+            };
+        })
+    );
+};
+
+module.exports = {
+    getUserRole,
+    assignUserRole
+};
