@@ -6,6 +6,7 @@ const roleRoutes = require("./roleRoutes");
 const invitationRoutes = require("./invitationRoutes");
 const userRoleRoutes = require("./userRoleRoutes");
 const featureRoutes = require("./featureRoutes");
+const permissionRoutes = require("./permissionRoutes");
 
 const router = express.Router();
 
@@ -28,5 +29,6 @@ router.use("/roles", roleRoutes);
 router.use("/invitations", invitationRoutes);
 router.use("/users", userRoleRoutes);
 router.use("/features", featureRoutes);
+router.use("/permissions", permissionRoutes);
 
 module.exports = router;

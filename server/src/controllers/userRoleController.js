@@ -1,4 +1,4 @@
-const { parseObjectId } = require("../validators/role.validator");
+const { parseObjectId, parsePagination } = require("../validators/role.validator");
 const userRoleService = require("../services/userRole.service");
 
 const createHttpError = (statusCode, code, message) => {
@@ -6,6 +6,28 @@ const createHttpError = (statusCode, code, message) => {
     error.statusCode = statusCode;
     error.code = code;
     return error;
+};
+
+const getUsers = async (req, res, next) => {
+    try {
+        const pagination = parsePagination(req.query);
+        const search = typeof req.query?.search === "string" ? req.query.search : "";
+        const status = typeof req.query?.status === "string" ? req.query.status : "";
+
+        const data = await userRoleService.listUsers(req, {
+            ...pagination,
+            search,
+            status
+        });
+
+        return res.status(200).json({
+            success: true,
+            message: "Users retrieved successfully",
+            data
+        });
+    } catch (error) {
+        return next(error);
+    }
 };
 
 const getUserRole = async (req, res, next) => {
@@ -63,6 +85,7 @@ const assignUserRole = async (req, res, next) => {
 };
 
 module.exports = {
+    getUsers,
     getUserRole,
     assignUserRole
 };
