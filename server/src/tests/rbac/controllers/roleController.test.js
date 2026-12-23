@@ -426,6 +426,35 @@ test("updates custom role and writes audit entry", async () => {
     );
 });
 
+test("rolls back role changes when audit storage fails during update", async () => {
+    state.auditFailure = true;
+    const res = makeResponse();
+    let forwardedError;
+
+    await controller.updateRole(
+        req({
+            body: {
+                name: "Updated Support",
+                permissions: ["dashboard.view", "projects.create"]
+            }
+        }),
+        res,
+        (error) => { forwardedError = error; }
+    );
+
+    assert.equal(forwardedError.message, "Simulated audit storage failure");
+    assert.equal(res.body, null);
+
+    assert.equal(state.role.name, "Support");
+    assert.deepEqual(state.role.permissions, ["dashboard.view"]);
+    assert.equal(state.role.activityVersion, 0);
+
+    assert.equal(state.auditEntries.length, 0);
+    assert.equal(state.transactionStarted, 1);
+    assert.equal(state.transactionCommitted, 0);
+    assert.equal(state.sessionEnded, 1);
+});
+
 test("prevents deletion of assigned roles and rolls back the role lock", async () => {
     state.assignedUsers = 2;
     const res = makeResponse();
