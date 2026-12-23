@@ -16,6 +16,7 @@ if (!process.env.JWT_ACCESS_SECRET) {
 
 const Tenant = require("../models/Tenant");
 const userSchema = require("../models/User");
+const roleSchema = require("../models/Role");
 const tenantConnectionManager = require("../config/tenantConnectionManager");
 const { tenantResolver } = require("../middleware/tenantResolver");
 const { tenantDatabase } = require("../middleware/tenantDatabase");
@@ -147,6 +148,10 @@ describe(
             });
             TenantUser.findById = (id) => ({
                 select: async () => users.find((u) => String(u._id) === String(id)) || null
+            });
+            const TenantRole = conn.models.Role || conn.model("Role", roleSchema);
+            TenantRole.findOne = () => ({
+                select: async () => null
             });
         };
 
@@ -779,19 +784,17 @@ describe(
                 );
 
                 it(
-                    "executes persistent tenant DB auth routes with JWT-before-DB ordering on /me",
+                    "executes persistent tenant DB auth routes with JWT-before-DB ordering on /me and returns complete RBAC profile",
                     async () => {
                         const loginRes = await requestJson(
                             appBaseUrl,
                             "/api/auth/login",
                             {
                                 method: "POST",
-
                                 headers: {
                                     "Content-Type": "application/json",
                                     "X-Tenant-Host": "acme.localhost"
                                 },
-
                                 body: JSON.stringify({
                                     email: "admin@acme.com",
                                     password: process.env.TEST_USER_PASSWORD
@@ -820,10 +823,20 @@ describe(
 
                         assert.equal(meRes.status, 200);
                         assert.equal(connectionCalls.length, 2);
+                        assert.deepEqual(meRes.body.data.user, {
+                            id: "675b00000000000000000101",
+                            name: "Acme Admin",
+                            email: "admin@acme.com",
+                            role: "admin",
+                            roleId: null,
+                            roleName: null,
+                            permissions: [],
+                            tenantId: "tenant_acme"
+                        });
 
                         assert.equal(
-                            meRes.body.data.user.tenantId,
-                            "tenant_acme"
+                            Object.hasOwn(meRes.body.data.user, "passwordHash"),
+                            false
                         );
 
                         const crossMeRes = await requestJson(
@@ -840,6 +853,30 @@ describe(
                         assert.equal(crossMeRes.status, 403);
                         assert.equal(crossMeRes.body.code, "TENANT_MISMATCH");
                         assert.equal(connectionCalls.length, 2);
+                    }
+                );
+
+                it(
+                    "rejects an Acme token when accessing /me through Globex",
+                    async () => {
+                        const token = generateAccessToken({
+                            id: "test_acme_admin",
+                            tenantId: "tenant_acme",
+                            role: "admin"
+                        });
+
+                        const meRes = await requestJson(
+                            appBaseUrl,
+                            "/api/auth/me",
+                            {
+                                headers: {
+                                    "X-Tenant-Host": "globex.localhost",
+                                    Authorization: `Bearer ${token}`
+                                }
+                            }
+                        );
+
+                        assert.equal(meRes.status, 403);
                     }
                 );
             }

@@ -130,7 +130,7 @@ const seedDefaultRoles = async ({
             await Role.findOne({ slug });
 
         if (existingRole) {
-            if (existingRole.isSystem === false) {
+            if (existingRole.isSystem !== true || existingRole.isDefault !== true) {
                 throw createSeederError(
                     409,
                     "RESERVED_ROLE_CONFLICT",
@@ -170,7 +170,8 @@ const seedDefaultRoles = async ({
 
             if (
                 !concurrentRole ||
-                concurrentRole.isSystem !== true
+                concurrentRole.isSystem !== true ||
+                concurrentRole.isDefault !== true
             ) {
                 throw createSeederError(
                     409,

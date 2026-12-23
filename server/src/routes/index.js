@@ -23,7 +23,7 @@ router.use("/tenant", tenantRoutes);
 // Authentication routes.
 router.use("/auth", authRoutes);
 
-// RBAC management routes.
+// RBAC management routes (canonical Phase 6 & 7 endpoints).
 router.use("/roles", roleRoutes);
 router.use("/invitations", invitationRoutes);
 router.use("/users", userRoleRoutes);

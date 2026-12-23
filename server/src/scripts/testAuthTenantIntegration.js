@@ -16,6 +16,7 @@ if (!process.env.JWT_ACCESS_SECRET) {
 const env = require("../config/env");
 const Tenant = require("../models/Tenant");
 const UserSchema = require("../models/User");
+const RoleSchema = require("../models/Role");
 const tenantConnectionManager = require("../config/tenantConnectionManager");
 const { tenantResolver } = require("../middleware/tenantResolver");
 const { tenantDatabase } = require("../middleware/tenantDatabase");
@@ -156,6 +157,10 @@ describe("Week 2 Phase 5: Authentication Integration & Tenant Isolation", () => 
         });
         TenantUser.findById = (id) => ({
             select: async () => users.find((u) => String(u._id) === String(id)) || null
+        });
+        const TenantRole = conn.models.Role || conn.model("Role", RoleSchema);
+        TenantRole.findOne = () => ({
+            select: async () => null
         });
     };
 
@@ -570,6 +575,9 @@ describe("Week 2 Phase 5: Authentication Integration & Tenant Isolation", () => 
                         name: "Acme Admin",
                         email: "admin@acme.com",
                         role: "admin",
+                        roleId: null,
+                        roleName: null,
+                        permissions: [],
                         tenantId: "tenant_acme"
                     }
                 }

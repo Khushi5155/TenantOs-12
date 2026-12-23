@@ -1,3 +1,4 @@
+
 const { verifyAccessToken } = require("../utils/token");
 
 const authMiddleware = (req, res, next) => {
@@ -6,7 +7,7 @@ const authMiddleware = (req, res, next) => {
     try {
         const authHeader = req.get("Authorization");
 
-        if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        if (!authHeader || !/^Bearer\s+/i.test(authHeader)) {
             return res.status(401).json({
                 success: false,
                 code: "AUTH_TOKEN_MISSING",
@@ -14,7 +15,7 @@ const authMiddleware = (req, res, next) => {
             });
         }
 
-        const token = authHeader.slice(7).trim();
+        const token = authHeader.replace(/^Bearer\s+/i, "").trim();
 
         if (!token) {
             return res.status(401).json({
@@ -82,9 +83,11 @@ const authMiddleware = (req, res, next) => {
 
         next();
     } catch (error) {
-        if (error.name === "JsonWebTokenError" ||
+        if (
+            error.name === "JsonWebTokenError" ||
             error.name === "TokenExpiredError" ||
-            error.name === "NotBeforeError") {
+            error.name === "NotBeforeError"
+        ) {
             return res.status(401).json({
                 success: false,
                 code: "INVALID_TOKEN",

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Layers, Building2, ShieldCheck, ArrowRight, Mail, Lock, Eye, EyeOff, LoaderCircle, AlertCircle } from 'lucide-react';
 import { useTenant } from '../hooks/useTenant';
 import { useAuth } from '../hooks/useAuth';
@@ -11,14 +11,23 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function Login() {
   const { tenant } = useTenant();
-  const { login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const { login, isAuthenticated } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const company = tenant?.companyName || 'Workspace';
+  if (isAuthenticated) {
+    return (
+      <Navigate
+        to={location.state?.from || "/dashboard"}
+        replace
+      />
+    );
+  }
   const hostname = getTenantHostname();
   const primary = sanitizeHexColor(tenant?.branding?.primaryColor, '#2563eb');
   const secondary = sanitizeHexColor(tenant?.branding?.secondaryColor, '#f8fafc');
@@ -32,8 +41,9 @@ export default function Login() {
     if (!EMAIL_PATTERN.test(trimmedEmail) || !password) { setError('Enter a valid email and password.'); return; }
     setBusy(true);
     try {
-      await login({ email: trimmedEmail, password });
-      navigate('/dashboard', { replace: true });
+      await login({ email: trimmedEmail, password, hostname });
+      const destination = location.state?.from || '/dashboard';
+      navigate(destination, { replace: true });
     } catch (err) {
       const status = err.response?.status;
       setError(status === 401 ? 'Incorrect email or password.' : status === 403 ? 'You do not have access to this workspace.' : status === 429 ? 'Too many attempts. Try again later.' : status === 503 ? 'Workspace authentication is temporarily unavailable.' : err.code === 'ERR_NETWORK' ? 'Unable to connect. Check your connection.' : 'Unable to sign in. Please try again.');
