@@ -4,6 +4,11 @@ const { isSystemRoleKey } = require("../constants/defaultRolePermissions");
 const { normalizeRoleSlug } = require("../models/Role");
 
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const DECIMAL_INT_PATTERN = /^\d+$/;
+const DEFAULT_PAGE = 1;
+const DEFAULT_LIMIT = 20;
+const MAX_PAGE = 10000;
+const MAX_LIMIT = 100;
 const ALLOWED_ROLE_STATUSES = new Set(["active", "inactive"]);
 const PROTECTED_ROLE_FIELDS = new Set([
     "isSystem",
@@ -32,24 +37,49 @@ const parseObjectId = (value, code = "VALIDATION_ERROR", message = "Invalid iden
     return value.trim();
 };
 
-const parsePagination = (query = {}) => {
-    const rawPage = query.page !== undefined ? Number(query.page) : 1;
-    const rawLimit = query.limit !== undefined ? Number(query.limit) : 20;
+const parsePositiveScalarInteger = (value, defaultValue, maxValue) => {
+    if (value === undefined) {
+        return defaultValue;
+    }
 
-    if (
-        !Number.isInteger(rawPage) ||
-        rawPage < 1 ||
-        !Number.isInteger(rawLimit) ||
-        rawLimit < 1 ||
-        rawLimit > 100
-    ) {
+    let parsed;
+
+    if (typeof value === "number") {
+        parsed = value;
+    } else if (typeof value === "string") {
+        const trimmed = value.trim();
+        if (!DECIMAL_INT_PATTERN.test(trimmed)) {
+            throw createValidationError(400, "VALIDATION_ERROR", "Invalid pagination parameters");
+        }
+        parsed = Number(trimmed);
+    } else {
+        throw createValidationError(400, "VALIDATION_ERROR", "Invalid pagination parameters");
+    }
+
+    if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > maxValue) {
+        throw createValidationError(400, "VALIDATION_ERROR", "Invalid pagination parameters");
+    }
+
+    return parsed;
+};
+
+const parsePagination = (query = {}) => {
+    if (query === null || typeof query !== "object" || Array.isArray(query)) {
+        throw createValidationError(400, "VALIDATION_ERROR", "Invalid pagination parameters");
+    }
+
+    const page = parsePositiveScalarInteger(query.page, DEFAULT_PAGE, MAX_PAGE);
+    const limit = parsePositiveScalarInteger(query.limit, DEFAULT_LIMIT, MAX_LIMIT);
+    const skip = (page - 1) * limit;
+
+    if (!Number.isSafeInteger(skip) || skip < 0) {
         throw createValidationError(400, "VALIDATION_ERROR", "Invalid pagination parameters");
     }
 
     return {
-        page: rawPage,
-        limit: rawLimit,
-        skip: (rawPage - 1) * rawLimit
+        page,
+        limit,
+        skip
     };
 };
 

@@ -8,6 +8,15 @@ const userRoleController = require("../controllers/userRoleController");
 const router = express.Router();
 
 router.get(
+    "/",
+    tenantResolver,
+    authMiddleware,
+    tenantDatabase,
+    requirePermission("users.view"),
+    userRoleController.getUsers
+);
+
+router.get(
     "/:id/role",
     tenantResolver,
     authMiddleware,

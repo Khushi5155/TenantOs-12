@@ -240,7 +240,106 @@ const assignUserRole = async (req, targetUserId, { roleId }) => {
     );
 };
 
+const ALLOWED_USER_STATUSES = new Set(["active", "inactive"]);
+
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const listUsers = async (req, { page = 1, limit = 20, skip = 0, search = "", status = "" } = {}) => {
+    const User = getUserModel(req);
+    const Role = getRoleModel(req);
+
+    const filter = {};
+
+    if (typeof status === "string" && status.trim()) {
+        const normalizedStatus = status.trim().toLowerCase();
+        if (!ALLOWED_USER_STATUSES.has(normalizedStatus)) {
+            throw createHttpError(400, "VALIDATION_ERROR", "Invalid user status filter");
+        }
+        filter.status = normalizedStatus;
+    }
+
+    if (typeof search === "string" && search.trim()) {
+        const trimmedSearch = search.trim();
+        if (trimmedSearch.length > 100) {
+            throw createHttpError(400, "VALIDATION_ERROR", "Search query must be 100 characters or fewer");
+        }
+        const pattern = new RegExp(escapeRegex(trimmedSearch), "i");
+        filter.$or = [{ name: pattern }, { email: pattern }];
+    }
+
+    const [items, total] = await Promise.all([
+        User.find(filter)
+            .select("name email role roleId status createdAt updatedAt")
+            .sort({ createdAt: 1, name: 1 })
+            .skip(skip)
+            .limit(limit)
+            .lean(),
+        User.countDocuments(filter)
+    ]);
+
+    const roleIds = [];
+    const roleSlugs = [];
+
+    for (const userDoc of items) {
+        if (userDoc.roleId && mongoose.Types.ObjectId.isValid(userDoc.roleId)) {
+            roleIds.push(userDoc.roleId);
+        } else if (isSystemRoleKey(userDoc.role)) {
+            roleSlugs.push(userDoc.role.trim().toLowerCase());
+        }
+    }
+
+    const roleFilters = [];
+    if (roleIds.length > 0) {
+        roleFilters.push({ _id: { $in: roleIds } });
+    }
+    if (roleSlugs.length > 0) {
+        roleFilters.push({ slug: { $in: [...new Set(roleSlugs)] } });
+    }
+
+    const roles = roleFilters.length > 0
+        ? await Role.find(roleFilters.length === 1 ? roleFilters[0] : { $or: roleFilters })
+            .select("name slug isSystem status")
+            .lean()
+        : [];
+
+    const roleById = new Map(roles.map((r) => [String(r._id), r]));
+    const roleBySlug = new Map(roles.map((r) => [r.slug, r]));
+
+    const users = items.map((doc) => {
+        const matchedRole = doc.roleId
+            ? roleById.get(String(doc.roleId)) || null
+            : isSystemRoleKey(doc.role)
+                ? roleBySlug.get(doc.role.trim().toLowerCase()) || null
+                : null;
+
+        return {
+            id: doc._id,
+            name: doc.name,
+            email: doc.email,
+            status: doc.status,
+            roleId: matchedRole?._id || doc.roleId || null,
+            roleName: matchedRole?.name || null,
+            roleSlug: matchedRole?.slug || (isSystemRoleKey(doc.role) ? doc.role.trim().toLowerCase() : null),
+            roleStatus: matchedRole?.status || null,
+            legacyRole: doc.role,
+            createdAt: doc.createdAt || null,
+            updatedAt: doc.updatedAt || null
+        };
+    });
+
+    return {
+        users,
+        pagination: {
+            total,
+            page,
+            limit,
+            totalPages: Math.max(1, Math.ceil(total / limit))
+        }
+    };
+};
+
 module.exports = {
+    listUsers,
     getUserRole,
     assignUserRole
 };

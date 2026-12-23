@@ -500,6 +500,7 @@ describe("Week 1 Backend Verification Suite", () => {
                         PATH: process.env.PATH,
                         NODE_ENV: "production",
                         TENANT_HOST_SOURCE: "request",
+                        TENANT_BASE_DOMAINS: "tenantos.com,localhost,acme.localhost",
                         CLIENT_ORIGIN: "https://acme.tenantos.com",
                         JWT_ACCESS_SECRET: "ephemeral-prod-test-secret"
                     }

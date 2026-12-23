@@ -1,9 +1,9 @@
 import axios from "axios";
-import getTenantHostname from "../utils/getTenantHostname";
+import getTenantHostname from "../utils/getTenantHostname.js";
 
 const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL ||
-  (import.meta.env.DEV ? "http://localhost:5000/api" : "/api");
+  import.meta.env?.VITE_API_BASE_URL ||
+  (import.meta.env?.DEV ? "http://localhost:5000/api" : "/api");
 
 const api = axios.create({
   baseURL: API_BASE_URL,
