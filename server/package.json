@@ -8,7 +8,7 @@
     "dev": "nodemon src/server.js",
     "seed:tenants": "node src/scripts/seedTenants.js",
     "seed:admin-users": "node src/scripts/createAdminUsers.js",
-    "test": "node --test src/scripts/testWeek1Backend.js src/scripts/testTenantDatabase.js src/scripts/testTenantIsolation.js src/scripts/testBackendReliability.js src/scripts/testAuthTenantIntegration.js src/scripts/testPhase6Integration.js src/scripts/testPermissionCatalogue.js src/scripts/testRBACModels.js src/scripts/testPermissionService.js src/scripts/testRequirePermission.js src/scripts/testRoleManagement.js src/scripts/testInvitationManagement.js src/scripts/testUserRoleAssignment.js src/scripts/testFeatureManagement.js src/scripts/testAuditLogging.js",
+    "test": "node --test src/scripts/testWeek1Backend.js src/scripts/testTenantDatabase.js src/scripts/testTenantIsolation.js src/scripts/testBackendReliability.js src/scripts/testAuthTenantIntegration.js src/scripts/testPhase6Integration.js src/scripts/testPermissionCatalogue.js src/scripts/testRBACModels.js src/scripts/testPermissionService.js src/scripts/testRequirePermission.js src/scripts/testRoleManagement.js src/scripts/testInvitationManagement.js src/scripts/testUserRoleAssignment.js src/scripts/testFeatureManagement.js src/scripts/testAuditLogging.js src/tests/authMiddleware.test.js src/tests/authController.test.js src/tests/rbac/database/schemaValidation.test.js src/tests/rbac/services/permissionService.test.js src/tests/rbac/middleware/requirePermission.test.js src/tests/rbac/services/roleSeedService.test.js src/tests/rbac/services/defaultRolePermissions.test.js src/tests/rbac/controllers/roleController.test.js src/tests/rbac/controllers/invitationController.test.js src/tests/rbac/controllers/userController.test.js",
     "test:permissions": "node --test src/scripts/testPermissionCatalogue.js",
     "test:rbac-models": "node --test src/scripts/testRBACModels.js",
     "test:permission-engine": "node --test src/scripts/testPermissionService.js",
@@ -36,7 +36,10 @@
     "test:validation": "node src/scripts/testValidation.js",
     "test:updates": "node src/scripts/testUpdates.js",
     "test:connection": "node src/scripts/testConnectionFailure.js",
-    "test:auth-fixtures": "node src/scripts/testUserFixtures.js"
+    "test:auth-fixtures": "node src/scripts/testUserFixtures.js",
+    "test:auth": "node --test src/tests/authMiddleware.test.js",
+    "test:rbac-schema": "node --test src/tests/rbac/database/schemaValidation.test.js",
+    "test:rbac": "node --test src/tests/rbac/database/schemaValidation.test.js src/tests/rbac/services/permissionService.test.js src/tests/rbac/services/roleSeedService.test.js src/tests/rbac/services/defaultRolePermissions.test.js src/tests/rbac/middleware/requirePermission.test.js src/tests/rbac/controllers/roleController.test.js src/tests/rbac/controllers/invitationController.test.js src/tests/rbac/controllers/userController.test.js"
   },
   "keywords": [
     "tenantos",

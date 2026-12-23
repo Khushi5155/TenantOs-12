@@ -1,4 +1,4 @@
-﻿const express = require("express");
+const express = require("express");
 
 const { tenantResolver } = require("../middleware/tenantResolver");
 const { tenantDatabase } = require("../middleware/tenantDatabase");

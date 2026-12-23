@@ -4,12 +4,14 @@ const UserSchema = require("../models/User");
 const RoleSchema = require("../models/Role");
 const InvitationSchema = require("../models/Invitation");
 const FeatureFlagSchema = require("../models/FeatureFlag");
+const AuditLogSchema = require("../models/AuditLog");
 
 const TENANT_MODEL_NAMES = Object.freeze({
     USER: "User",
     ROLE: "Role",
     INVITATION: "Invitation",
-    FEATURE_FLAG: "FeatureFlag"
+    FEATURE_FLAG: "FeatureFlag",
+    AUDIT_LOG: "AuditLog"
 });
 
 const createModelError = (statusCode, code, message) => {
@@ -35,12 +37,17 @@ const getFeatureFlagModel = (req) => {
     return getTenantModel(req, TENANT_MODEL_NAMES.FEATURE_FLAG, FeatureFlagSchema);
 };
 
+const getAuditLogModel = (req) => {
+    return getTenantModel(req, TENANT_MODEL_NAMES.AUDIT_LOG, AuditLogSchema);
+};
+
 const getTenantRbacModels = (req) => {
     return {
         User: getUserModel(req),
         Role: getRoleModel(req),
         Invitation: getInvitationModel(req),
-        FeatureFlag: getFeatureFlagModel(req)
+        FeatureFlag: getFeatureFlagModel(req),
+        AuditLog: getAuditLogModel(req)
     };
 };
 
@@ -77,6 +84,7 @@ module.exports = {
     getRoleModel,
     getInvitationModel,
     getFeatureFlagModel,
+    getAuditLogModel,
     getTenantRbacModels,
     assertRoleBelongsToTenant
 };
