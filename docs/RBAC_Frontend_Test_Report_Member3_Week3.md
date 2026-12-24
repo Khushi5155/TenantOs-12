@@ -1,58 +1,93 @@
 ﻿# TenantOS - RBAC Frontend Test Report
 ## Member 3 - Frontend Developer
-**Week:** 3
-**Date:** 24 December 2026
+
+**Week:** 3  
+**Date:** 24 December 2026  
+**Branch:** `feature/member-3-week3-rbac`  
+**Pull Request:** #60 — Merged into main
 
 ### 1. Environment
-- Frontend: React 19 + Vite
-- Browser: Chrome
-- Branch: feature/member-3-week3-rbac
-- Commit: f38f1c1
+- Frontend: React 19, Vite 8.4.1
+- Browser: Google Chrome
+- Development API: Week 3 backend on port 5001
+- Tenant environments: Acme and Globex
 
-### 2. Automated Test Results
+### 2. Automated Frontend Test Results
 
-| Test | Result |
+| Test Area | Result |
 |---|---|
+| Authentication session utilities | PASS |
 | Login response normalization | PASS |
 | Authenticated user restoration | PASS |
-| Tenant switching session validation | PASS |
-| Token and tenant mismatch validation | PASS |
-| Permission refresh failure handling (403) | PASS |
-| Authentication failure handling (401) | PASS |
-| Valid tenant hostname detection | PASS |
-| Invalid and reserved hostname rejection | PASS |
-| Branding color and logo URL validation | PASS |
+| Tenant switching and session validation | PASS |
+| Token and tenant mismatch handling | PASS |
+| Permission refresh failure handling | PASS |
+| Authentication and API error handling | PASS |
+| RBAC API service methods and payloads | PASS |
+| API 401, 403, conflict and network error handling | PASS |
+| Tenant hostname validation | PASS |
+| Branding color validation | PASS |
+| Safe logo URL validation | PASS |
 
-**Total:** 10 tests passed, 0 failed.
+**Total automated frontend tests: 16 passed, 0 failed.**
+
+Note: These are frontend utility, authentication and API-service tests. A dedicated automated RBAC UI test suite has not been completed.
 
 ### 3. Code Quality
 - ESLint: PASS
 - Production build: PASS
 - Vite production build completed successfully.
-- Build modules transformed: 2295.
+- Build modules transformed: 2301.
+- Latest verified bundle: approximately 385.04 kB (121.98 kB gzip).
 
-### 4. Feature Settings Manual Verification
-- Feature Settings page opened for Acme tenant.
-- Feature Settings page opened for Globex tenant.
-- Feature search verified.
-- Enabled/Disabled filters verified.
-- Local toggle interaction verified.
-- Enabled feature count updates correctly.
+### 4. Manual UI Verification
 
-**Limitation:** Feature flags currently use illustrative local demo data. Backend persistence and API integration are pending confirmation.
+| Verification | Result |
+|---|---|
+| Acme tenant login | PASS |
+| Globex tenant login | PASS |
+| Acme tenant branding | PASS |
+| Acme Roles page | PASS |
+| Acme Members page | PASS |
+| Acme Feature Settings page | PASS |
+| Feature search and filters | PASS |
+| Local feature toggle interaction | PASS |
+| Mobile layout (451px and 375px) | PASS |
+| Tablet layout (768px) | PASS |
+| Keyboard navigation and visible focus | PASS |
 
-### 5. Pending Verification
-- Dedicated RBAC automated tests.
-- Live Roles API integration.
-- Live Members and invitation API integration.
-- Backend permission catalogue integration.
-- Permission-aware navigation and action verification.
-- Final responsive and accessibility verification.
-- Final screenshots and PR review.
+Screenshots:
+- `docs/week3-screenshots/Acme-Feature-Settings.webp`
+- `docs/week3-screenshots/Globex-Feature-Settings.webp`
 
-### 6. Conclusion
-Frontend linting, production build, existing automated tests, and Feature Settings demo verification were successful.
+### 5. API and Tenant Verification
 
-Full Week 3 RBAC integration is not yet verified. Remaining backend-dependent work requires confirmed API contracts and coordination with the backend team.
+Authenticated backend API smoke checks were performed against the Week 3 backend:
+- Acme Admin login: PASS
+- Globex Admin login: PASS
+- Roles, users, permissions, invitations and feature endpoints responded successfully.
+- Acme token used with Globex tenant: rejected with HTTP 403.
+- Globex token used with Acme tenant: rejected with HTTP 403.
+
+These checks verify backend responses and tenant isolation; they are not a substitute for complete browser-based end-to-end testing of every RBAC mutation.
+
+### 6. Feature Settings Limitation
+The illustrative Feature Settings page uses local demo state for its toggle interaction. Its toggle changes are not persisted to the backend. Backend feature flag endpoints exist separately; complete browser-based persistence verification is not claimed here.
+
+### 7. Remaining Test Scope
+- Dedicated automated tests for Roles, Permissions, Invitations and Feature Flags UI.
+- Complete browser-based end-to-end verification of role creation, editing, assignment and invitation mutations.
+- Browser-based verification of feature flag persistence and permission-denied states.
+- Full Acme and Globex RBAC data comparison across all pages.
+
+### 8. Git and Submission
+- Branch: `feature/member-3-week3-rbac`
+- Pull Request #60: merged into main.
+- Acme and Globex Feature Settings screenshots committed under `docs/week3-screenshots/`.
+
+### 9. Conclusion
+Week 3 frontend implementation, authentication integration, tenant-aware branding, Roles and Members UI, Feature Settings UI, frontend API service tests, responsive checks and accessibility checks have been verified to the extent documented above.
+
+Backend authorization remains the final security authority. Remaining browser-based RBAC mutation and dedicated UI test coverage are explicitly identified rather than reported as completed.
 
 **Prepared by:** Member 3 - Frontend Developer
