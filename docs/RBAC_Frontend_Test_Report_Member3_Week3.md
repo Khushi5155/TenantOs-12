@@ -1,4 +1,4 @@
-﻿# TenantOS - RBAC Frontend Test Report
+# TenantOS - RBAC Frontend Test Report
 ## Member 3 - Frontend Developer
 
 **Week:** 3
@@ -78,7 +78,7 @@ The separate `FeatureFlagsPage.jsx` component is an illustrative local-state dem
 
 ### 8. Git and Submission
 - Pull Request #60: merged into main.
-- Acme and Globex Feature Settings screenshots committed under `docs/week3-screenshots/`.
+- Acme and Globex Feature Settings screenshots committed under docs/week3-screenshots/.
 - This report documents Member 3 frontend implementation and verification scope.
 
 ### 9. Conclusion
