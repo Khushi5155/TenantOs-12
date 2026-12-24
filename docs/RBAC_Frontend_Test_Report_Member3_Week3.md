@@ -66,7 +66,7 @@ These checks verify backend responses and tenant isolation. They do not represen
 ### 6. Feature Flag Integration
 The Dashboard `/features` route renders `FeaturesPage.jsx`. This page uses `getFeatures()` to load tenant feature flags and `updateFeature()` to send backend PATCH requests. The UI updates from the API response and refreshes effective permissions.
 
-The separate `FeatureFlagsPage.jsx` component is an illustrative local-state demo and is not the Dashboard route. Browser-based persistence verification after a page reload is not claimed.
+Browser-based persistence verification after a page reload is not claimed.
 
 ### 7. Remaining Test Scope
 - Dedicated automated UI tests for Roles, Members, Invitations and Feature Flags.
@@ -75,19 +75,20 @@ The separate `FeatureFlagsPage.jsx` component is an illustrative local-state dem
 - Permission-denied UI verification for each restricted action.
 - Full Acme and Globex RBAC data comparison across all management pages.
 
-### 8. Git and Submission
-- Original Pull Request #60: merged into main.
-- Follow-up integration changes are pushed to eature/member-3-week3-rbac; a follow-up PR is pending.
-- Acme and Globex Feature Settings screenshots committed under docs/week3-screenshots/.
-- This report documents Member 3 frontend implementation and verification scope.
-
 ### 8. Integration and Latest Validation
 - Member 1 backend integration merged into the Member 3 branch.
 - Frontend tests: 23 passed, 0 failed.
 - ESLint: PASS.
 - Production build: PASS.
+- Integration branch pushed successfully.
 
-### 9. Conclusion
+### 9. Git and Submission
+- Original Pull Request #60: merged into main.
+- Follow-up branch: feature/member-3-week3-rbac.
+- Follow-up PR: pending creation and review.
+- Screenshots committed under docs/week3-screenshots/.
+
+### 10. Conclusion
 Week 3 frontend work includes tenant-aware authentication and branding, permission-aware navigation, Roles and Members management interfaces, Feature Settings integration, frontend API services, automated utility and service tests, responsive layout checks and accessibility checks.
 
 The frontend automated tests, lint checks and production build passed. Backend authorization remains the final security authority. Remaining browser-based RBAC mutation and dedicated UI test coverage are explicitly identified rather than reported as completed.
