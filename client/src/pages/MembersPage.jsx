@@ -1,184 +1,466 @@
-﻿import { useMemo, useState } from 'react';
-import { Search, Users, UserPlus, X, Save } from 'lucide-react';
-
-const initialMembers = [
-  { id: 1, name: 'Alex Morgan', email: 'alex@example.com', role: 'Admin', status: 'Active' },
-  { id: 2, name: 'Jordan Lee', email: 'jordan@example.com', role: 'Manager', status: 'Active' },
-  { id: 3, name: 'Taylor Smith', email: 'taylor@example.com', role: 'Viewer', status: 'Pending' },
-  { id: 4, name: 'Casey Brown', email: 'casey@example.com', role: 'Viewer', status: 'Inactive' },
-];
-
-const roles = ['Admin', 'Manager', 'Viewer'];
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Search, Users, UserPlus, X, Save, RefreshCw, Ban } from 'lucide-react';
+import { useAuth } from '../hooks/useAuth';
+import {
+  assignUserRole,
+  createInvitation,
+  extractRbacError,
+  getFeatures,
+  getInvitations,
+  getRoles,
+  getUsers,
+  revokeInvitation,
+} from '../services/rbacService';
 
 export default function MembersPage() {
-  const [members, setMembers] = useState(initialMembers);
+  const { user: currentUser, can, logout } = useAuth();
+  const navigate = useNavigate();
+
+  const [members, setMembers] = useState([]);
+  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 1 });
+  const [roles, setRoles] = useState([]);
+  const [invitations, setInvitations] = useState([]);
+  const [invitationsEnabled, setInvitationsEnabled] = useState(true);
+
   const [search, setSearch] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
+  const [page, setPage] = useState(1);
+
+  const [loading, setLoading] = useState(true);
+  const [busyUserId, setBusyUserId] = useState(null);
+  const [busyInviteId, setBusyInviteId] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [role, setRole] = useState('Viewer');
-  const [error, setError] = useState('');
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRoleId, setInviteRoleId] = useState('');
+  const [inviting, setInviting] = useState(false);
+  const [pageError, setPageError] = useState('');
+  const [modalError, setModalError] = useState('');
+  const [notice, setNotice] = useState('');
 
-  const filteredMembers = useMemo(
-    () =>
-      members.filter(member =>
-        `${member.name} ${member.email} ${member.role} ${member.status}`
-          .toLowerCase()
-          .includes(search.toLowerCase())
-      ),
-    [members, search]
-  );
+  const canInvite = can('users.invite');
+  const canAssignRole = can('roles.assign');
+  const canLoadRoles = can('roles.view') || canAssignRole || canInvite;
+  const canViewFeatures = can('features.view');
 
-  function inviteMember(event) {
-    event.preventDefault();
-    setError('');
-
-    const cleanName = name.trim();
-    const cleanEmail = email.trim().toLowerCase();
-
-    if (!cleanName || !cleanEmail) {
-      setError('Please enter the member name and email.');
-      return;
+  const fetchMembersPayload = useCallback(async () => {
+    const userParams = { page, limit: 20 };
+    if (appliedSearch) {
+      userParams.search = appliedSearch;
     }
 
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setError('Please enter a valid email address.');
-      return;
-    }
-
-    if (members.some(member => member.email.toLowerCase() === cleanEmail)) {
-      setError('This email is already in the sample member list.');
-      return;
-    }
-
-    setMembers(current => [
-      ...current,
-      {
-        id: Date.now(),
-        name: cleanName,
-        email: cleanEmail,
-        role,
-        status: 'Pending',
-      },
+    return Promise.all([
+      getUsers(userParams),
+      getInvitations({ limit: 50 }),
+      canLoadRoles ? getRoles({ limit: 100 }) : Promise.resolve(null),
+      canViewFeatures ? getFeatures() : Promise.resolve(null),
     ]);
+  }, [appliedSearch, canLoadRoles, canViewFeatures, page]);
 
-    setName('');
-    setEmail('');
-    setRole('Viewer');
-    setModalOpen(false);
+  const applyMembersPayload = useCallback(([usersRes, invitationsRes, rolesRes, featuresRes]) => {
+    setMembers(usersRes?.data?.users || []);
+    setPagination(usersRes?.data?.pagination || { page: 1, limit: 20, total: 0, totalPages: 1 });
+    setInvitations(invitationsRes?.data?.invitations || []);
+
+    if (rolesRes) {
+      const activeRoles = (rolesRes?.data?.roles || []).filter((r) => r.status === 'active');
+      setRoles(activeRoles);
+      setInviteRoleId((prev) =>
+        prev && activeRoles.some((r) => r.id === prev) ? prev : activeRoles[0]?.id || ''
+      );
+    }
+
+    if (featuresRes) {
+      const flag = (featuresRes?.data?.features || []).find(
+        (item) => item.key === 'user_invitations'
+      );
+      setInvitationsEnabled(flag ? flag.enabled === true : false);
+    }
+  }, []);
+
+  const loadMembersData = useCallback(async () => {
+    setLoading(true);
+    setPageError('');
+
+    try {
+      const payload = await fetchMembersPayload();
+      applyMembersPayload(payload);
+    } catch (err) {
+      const parsed = extractRbacError(err, 'Unable to load workspace members.');
+      if (parsed.isUnauthorized) {
+        logout();
+        navigate('/login', { replace: true });
+        return;
+      }
+      setPageError(parsed.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [applyMembersPayload, fetchMembersPayload, logout, navigate]);
+
+  useEffect(() => {
+    let active = true;
+    fetchMembersPayload()
+      .then((payload) => {
+        if (!active) return;
+        applyMembersPayload(payload);
+        setPageError('');
+      })
+      .catch((err) => {
+        if (!active) return;
+        const parsed = extractRbacError(err, 'Unable to load workspace members.');
+        if (parsed.isUnauthorized) {
+          logout();
+          navigate('/login', { replace: true });
+          return;
+        }
+        setPageError(parsed.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [applyMembersPayload, fetchMembersPayload, logout, navigate]);
+
+  function handleSearchSubmit(event) {
+    event.preventDefault();
+    setPage(1);
+    setAppliedSearch(search.trim());
   }
 
-  function updateRole(memberId, nextRole) {
-    setMembers(current =>
-      current.map(member =>
-        member.id === memberId ? { ...member, role: nextRole } : member
-      )
-    );
+  async function handleRoleChange(member, nextRoleId) {
+    if (!canAssignRole || !nextRoleId || busyUserId) return;
+    setBusyUserId(member.id);
+    setPageError('');
+    setNotice('');
+
+    try {
+      const res = await assignUserRole(member.id, nextRoleId);
+      const updatedRole = res?.data?.role;
+      setMembers((current) =>
+        current.map((item) =>
+          item.id === member.id
+            ? {
+                ...item,
+                roleId: updatedRole?.id || nextRoleId,
+                roleName: updatedRole?.name || item.roleName,
+                roleSlug: updatedRole?.slug || item.roleSlug,
+              }
+            : item
+        )
+      );
+      setNotice(`Updated role for ${member.name}.`);
+    } catch (err) {
+      const parsed = extractRbacError(err, 'Unable to update user role.');
+      if (parsed.isUnauthorized) {
+        logout();
+        navigate('/login', { replace: true });
+        return;
+      }
+      setPageError(parsed.message);
+    } finally {
+      setBusyUserId(null);
+    }
+  }
+
+  async function handleInviteSubmit(event) {
+    event.preventDefault();
+    if (inviting) return;
+
+    const cleanEmail = inviteEmail.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setModalError('Enter a valid email address.');
+      return;
+    }
+
+    if (!inviteRoleId) {
+      setModalError('Select a role for this invitation.');
+      return;
+    }
+
+    setInviting(true);
+    setModalError('');
+    setNotice('');
+
+    try {
+      const response = await createInvitation({
+        email: cleanEmail,
+        roleId: inviteRoleId,
+      });
+
+      const emailDelivery = response?.data?.emailDelivery;
+      const deliveryMessage =
+        emailDelivery && emailDelivery.sent === false
+          ? 'Invitation saved in tenant database (email delivery is not configured).'
+          : `Invitation created for ${cleanEmail}.`;
+
+      setNotice(deliveryMessage);
+      setInviteEmail('');
+      setModalOpen(false);
+      await loadMembersData();
+    } catch (err) {
+      const parsed = extractRbacError(err, 'Unable to create invitation.');
+      if (parsed.isUnauthorized) {
+        logout();
+        navigate('/login', { replace: true });
+        return;
+      }
+      setModalError(parsed.message);
+    } finally {
+      setInviting(false);
+    }
+  }
+
+  async function handleRevokeInvitation(invitation) {
+    if (!canInvite || busyInviteId) return;
+    setBusyInviteId(invitation.id);
+    setPageError('');
+    setNotice('');
+
+    try {
+      await revokeInvitation(invitation.id);
+      setNotice(`Invitation for ${invitation.email} revoked.`);
+      await loadMembersData();
+    } catch (err) {
+      const parsed = extractRbacError(err, 'Unable to revoke invitation.');
+      if (parsed.isUnauthorized) {
+        logout();
+        navigate('/login', { replace: true });
+        return;
+      }
+      setPageError(parsed.message);
+    } finally {
+      setBusyInviteId(null);
+    }
   }
 
   return (
     <section className="tb-management">
-      <div className="tb-demo-notice">
-        <strong>Demo Mode</strong>
-        <span>Sample data only. Changes are local and are not saved to the backend.</span>
-      </div>
-
       <div className="tb-management-heading">
         <div>
           <span className="tb-management-eyebrow">WORKSPACE DIRECTORY</span>
           <h2>Team members</h2>
-          <p>View members, invite teammates and manage their sample roles.</p>
+          <p>View tenant members, assign workspace roles, and manage invitations.</p>
         </div>
         <span className="tb-management-count">
-          <Users size={17} /> {members.length} sample members
+          <Users size={17} /> {pagination.total} members
         </span>
       </div>
 
+      {!invitationsEnabled && (
+        <div className="tb-alert-info" role="status">
+          Invitations are currently disabled because the <strong>user_invitations</strong> feature flag is off.
+        </div>
+      )}
+      {pageError && <div className="tb-alert-error" role="alert">{pageError}</div>}
+      {notice && <div className="tb-alert-success" role="status">{notice}</div>}
+
       <div className="tb-management-toolbar">
-        <label className="tb-search">
-          <Search size={18} />
-          <input
-            type="search"
-            value={search}
-            onChange={event => setSearch(event.target.value)}
-            placeholder="Search members..."
-            aria-label="Search members"
-          />
-        </label>
-        <button
-          className="tb-demo-action"
-          type="button"
-          onClick={() => {
-            setError('');
-            setModalOpen(true);
-          }}
-        >
-          <UserPlus size={17} /> Invite member
-        </button>
+        <form onSubmit={handleSearchSubmit} className="tb-inline-actions">
+          <label className="tb-search">
+            <Search size={18} />
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search members by name or email..."
+              aria-label="Search members"
+            />
+          </label>
+          <button type="submit" className="tb-role-cancel">Search</button>
+        </form>
+
+        <div className="tb-inline-actions">
+          <button type="button" className="tb-role-cancel" onClick={loadMembersData} disabled={loading}>
+            <RefreshCw size={15} /> Refresh
+          </button>
+          {canInvite && (
+            <button
+              className="tb-create-role"
+              type="button"
+              disabled={!invitationsEnabled || roles.length === 0}
+              onClick={() => {
+                setModalError('');
+                setModalOpen(true);
+              }}
+            >
+              <UserPlus size={17} /> Invite member
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="tb-table-wrap">
-        <table className="tb-data-table">
-          <thead>
-            <tr>
-              <th>Member</th>
-              <th>Role</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredMembers.map(member => (
-              <tr key={member.id}>
-                <td>
-                  <div className="tb-member-cell">
-                    <span className="tb-member-avatar">
-                      {member.name.split(' ').map(part => part[0]).join('')}
-                    </span>
-                    <span>
-                      <strong>{member.name}</strong>
-                      <small>{member.email}</small>
-                    </span>
-                  </div>
-                </td>
-                <td>
-                  <select
-                    className="tb-member-role-select"
-                    value={member.role}
-                    onChange={event => updateRole(member.id, event.target.value)}
-                    aria-label={`Role for ${member.name}`}
-                  >
-                    {roles.map(item => (
-                      <option key={item} value={item}>{item}</option>
-                    ))}
-                  </select>
-                </td>
-                <td>
-                  <span className={`tb-member-status tb-status-${member.status.toLowerCase()}`}>
-                    {member.status}
-                  </span>
-                </td>
-              </tr>
-            ))}
-            {filteredMembers.length === 0 && (
-              <tr>
-                <td colSpan="3" className="tb-empty-state">
-                  No sample members match your search.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+      {loading ? (
+        <div className="tb-loading-box" role="status">Loading workspace members…</div>
+      ) : (
+        <>
+          <div className="tb-table-wrap">
+            <table className="tb-data-table">
+              <thead>
+                <tr>
+                  <th>Member</th>
+                  <th>Role</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {members.map((member) => {
+                  const isSelf =
+                    currentUser && String(member.id) === String(currentUser.id);
+                  const roleLabel =
+                    member.roleName || member.roleSlug || member.legacyRole || 'Member';
+                  const initials = String(member.name || 'M')
+                    .split(/\s+/)
+                    .filter(Boolean)
+                    .slice(0, 2)
+                    .map((part) => part[0])
+                    .join('')
+                    .toUpperCase();
 
-      <p className="tb-demo-footnote">
-        Invitations and role changes are demonstration-only. They do not affect real tenant accounts.
-      </p>
+                  return (
+                    <tr key={member.id}>
+                      <td>
+                        <div className="tb-member-cell">
+                          <span className="tb-member-avatar">{initials}</span>
+                          <span>
+                            <strong>{member.name}</strong>
+                            <small>{member.email}</small>
+                          </span>
+                        </div>
+                      </td>
+                      <td>
+                        {canAssignRole && roles.length > 0 && !isSelf ? (
+                          <select
+                            className="tb-member-role-select"
+                            value={member.roleId || ''}
+                            disabled={busyUserId === member.id}
+                            onChange={(event) => handleRoleChange(member, event.target.value)}
+                            aria-label={`Role for ${member.name}`}
+                          >
+                            {!member.roleId && <option value="">{roleLabel} (legacy)</option>}
+                            {roles.map((r) => (
+                              <option key={r.id} value={r.id}>{r.name}</option>
+                            ))}
+                          </select>
+                        ) : (
+                          <span className="tb-role-label">
+                            {roleLabel}{isSelf ? ' (you)' : ''}
+                          </span>
+                        )}
+                      </td>
+                      <td>
+                        <span className={`tb-member-status tb-status-${String(member.status || 'active').toLowerCase()}`}>
+                          {member.status}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {members.length === 0 && (
+                  <tr>
+                    <td colSpan="3" className="tb-empty-state">
+                      No workspace members found.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {pagination.totalPages > 1 && (
+            <div className="tb-pagination">
+              <button
+                type="button"
+                className="tb-role-cancel"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                Previous
+              </button>
+              <span className="tb-system-label">
+                Page {pagination.page} of {pagination.totalPages}
+              </span>
+              <button
+                type="button"
+                className="tb-role-cancel"
+                disabled={page >= pagination.totalPages}
+                onClick={() => setPage((p) => p + 1)}
+              >
+                Next
+              </button>
+            </div>
+          )}
+
+          <div className="tb-management-heading">
+            <div>
+              <span className="tb-management-eyebrow">INVITATIONS</span>
+              <h3>Workspace invitations</h3>
+            </div>
+            <span className="tb-management-count">{invitations.length} invitations</span>
+          </div>
+
+          <div className="tb-table-wrap">
+            <table className="tb-data-table">
+              <thead>
+                <tr>
+                  <th>Email</th>
+                  <th>Status</th>
+                  <th>Expires</th>
+                  {canInvite && <th>Action</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {invitations.map((invitation) => (
+                  <tr key={invitation.id}>
+                    <td>{invitation.email}</td>
+                    <td>
+                      <span className={`tb-member-status tb-status-${String(invitation.status || 'pending').toLowerCase()}`}>
+                        {invitation.status}
+                      </span>
+                    </td>
+                    <td>
+                      {invitation.expiresAt
+                        ? new Date(invitation.expiresAt).toLocaleDateString()
+                        : '—'}
+                    </td>
+                    {canInvite && (
+                      <td>
+                        {invitation.status === 'pending' ? (
+                          <button
+                            type="button"
+                            className="tb-role-cancel"
+                            disabled={busyInviteId === invitation.id || !invitationsEnabled}
+                            onClick={() => handleRevokeInvitation(invitation)}
+                          >
+                            <Ban size={14} /> {busyInviteId === invitation.id ? 'Revoking…' : 'Revoke'}
+                          </button>
+                        ) : (
+                          <span className="tb-system-label">—</span>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+                {invitations.length === 0 && (
+                  <tr>
+                    <td colSpan={canInvite ? 4 : 3} className="tb-empty-state">
+                      No invitations in this workspace.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
 
       {modalOpen && (
         <div
           className="tb-role-modal-backdrop"
-          onMouseDown={event => {
-            if (event.target === event.currentTarget) setModalOpen(false);
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !inviting) setModalOpen(false);
           }}
         >
           <section
@@ -195,55 +477,54 @@ export default function MembersPage() {
               <button
                 className="tb-modal-close"
                 type="button"
-                onClick={() => setModalOpen(false)}
+                onClick={() => !inviting && setModalOpen(false)}
                 aria-label="Close invite form"
               >
                 <X size={19} />
               </button>
             </header>
 
-            <form onSubmit={inviteMember}>
+            <form onSubmit={handleInviteSubmit}>
               <label className="tb-role-field">
-                Full name
+                Email address
                 <input
-                  value={name}
-                  onChange={event => setName(event.target.value)}
-                  placeholder="e.g. Sam Wilson"
+                  type="email"
+                  value={inviteEmail}
+                  onChange={(event) => setInviteEmail(event.target.value)}
+                  placeholder="member@company.com"
+                  required
+                  disabled={inviting}
                   autoFocus
                 />
               </label>
 
               <label className="tb-role-field">
-                Email address
-                <input
-                  type="email"
-                  value={email}
-                  onChange={event => setEmail(event.target.value)}
-                  placeholder="sam@example.com"
-                />
-              </label>
-
-              <label className="tb-role-field">
                 Assign role
-                <select value={role} onChange={event => setRole(event.target.value)}>
-                  {roles.map(item => (
-                    <option key={item} value={item}>{item}</option>
+                <select
+                  value={inviteRoleId}
+                  onChange={(event) => setInviteRoleId(event.target.value)}
+                  disabled={inviting}
+                  required
+                >
+                  {roles.map((r) => (
+                    <option key={r.id} value={r.id}>{r.name}</option>
                   ))}
                 </select>
               </label>
 
-              {error && <p className="tb-role-error" role="alert">{error}</p>}
+              {modalError && <p className="tb-role-error" role="alert">{modalError}</p>}
 
               <footer>
                 <button
                   className="tb-role-cancel"
                   type="button"
+                  disabled={inviting}
                   onClick={() => setModalOpen(false)}
                 >
                   Cancel
                 </button>
-                <button className="tb-create-role" type="submit">
-                  <Save size={16} /> Add sample member
+                <button className="tb-create-role" type="submit" disabled={inviting}>
+                  <Save size={16} /> {inviting ? 'Sending…' : 'Create invitation'}
                 </button>
               </footer>
             </form>
@@ -253,4 +534,3 @@ export default function MembersPage() {
     </section>
   );
 }
-

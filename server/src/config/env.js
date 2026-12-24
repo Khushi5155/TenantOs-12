@@ -1,4 +1,4 @@
-﻿const dotenv = require("dotenv");
+const dotenv = require("dotenv");
 
 dotenv.config();
 
@@ -12,7 +12,7 @@ const configuredDomains = (
 )
     .split(",")
     .map((domain) => domain.trim().toLowerCase().replace(/\.$/, ""))
-    .filter(Boolean);
+    .filter((domain) => domain && (!isProduction || (domain !== "localhost" && !domain.endsWith(".localhost"))));
 
 const TENANT_BASE_DOMAINS = [
     ...new Set([

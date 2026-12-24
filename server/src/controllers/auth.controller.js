@@ -2,6 +2,8 @@ const { comparePassword } = require("../utils/password");
 const { generateAccessToken } = require("../utils/token");
 const { getTenantModel } = require("../utils/tenantContext");
 const UserSchema = require("../models/User");
+const RoleSchema = require("../models/Role");
+const { isSystemRoleKey } = require("../constants/defaultRolePermissions");
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -118,10 +120,27 @@ const login = async (req, res, next) => {
                 accessToken
             }
         });
-
     } catch (error) {
         next(error);
     }
+};
+
+const resolveCurrentUserRole = async ({ Role, user }) => {
+    if (user.roleId) {
+        return Role.findOne({
+            _id: user.roleId,
+            status: "active"
+        }).select("name slug permissions");
+    }
+
+    if (!isSystemRoleKey(user.role)) {
+        return null;
+    }
+
+    return Role.findOne({
+        slug: user.role.trim().toLowerCase(),
+        status: "active"
+    }).select("name slug permissions");
 };
 
 const getCurrentUser = async (req, res, next) => {
@@ -163,9 +182,10 @@ const getCurrentUser = async (req, res, next) => {
         }
 
         const User = getTenantModel(req, "User", UserSchema);
+        const Role = getTenantModel(req, "Role", RoleSchema);
 
         const user = await User.findById(req.user.userId.trim())
-            .select("name email role status");
+            .select("name email role roleId status");
 
         if (!user || user.status !== "active") {
             return res.status(401).json({
@@ -175,6 +195,8 @@ const getCurrentUser = async (req, res, next) => {
             });
         }
 
+        const assignedRole = await resolveCurrentUserRole({ Role, user });
+
         return res.status(200).json({
             success: true,
             message: "Authenticated user",
@@ -183,12 +205,14 @@ const getCurrentUser = async (req, res, next) => {
                     id: user._id,
                     name: user.name,
                     email: user.email,
-                    role: user.role,
+                    role: assignedRole?.slug || user.role,
+                    roleId: assignedRole?._id || user.roleId || null,
+                    roleName: assignedRole?.name || null,
+                    permissions: assignedRole?.permissions || [],
                     tenantId: resolvedTenantId
                 }
             }
         });
-
     } catch (error) {
         next(error);
     }
@@ -196,5 +220,6 @@ const getCurrentUser = async (req, res, next) => {
 
 module.exports = {
     login,
-    getCurrentUser
+    getCurrentUser,
+    resolveCurrentUserRole
 };
