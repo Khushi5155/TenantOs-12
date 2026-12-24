@@ -1,8 +1,8 @@
-# TenantOS — Week 3 Phase 8 Integration Report
+# TenantOS — Week 3 API Completion & Full-Stack Integration Report
 
-**Date:** 23 December 2026
+**Date:** 24 December 2026
 **Branch:** `feature/tenant-resolution` (base commit `d33e4ae`)
-**Scope:** Backend API completion (`GET /api/users`, `GET /api/permissions`), Production `TENANT_BASE_DOMAINS` hardening, and Frontend live RBAC integration (`RolesPage`, `MembersPage`, `FeaturesPage`, `AcceptInvitation`, `rbacService`).
+**Scope:** Backend API completion (`GET /api/users`, `GET /api/permissions`), invitation manual-sharing workflow, `AuthProvider` refresh race-condition fix, unused demo `FeatureFlagsPage` removal, production `TENANT_BASE_DOMAINS` hardening, transaction/pagination security fixes, and documentation reconciliation.
 
 ---
 
@@ -10,37 +10,32 @@
 
 1. **Backend Missing APIs Added (`GET /api/users`, `GET /api/permissions`):**
    - `GET /api/users` ([userRoleRoutes.js](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/server/src/routes/userRoleRoutes.js), [userRoleController.js](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/server/src/controllers/userRoleController.js), [userRole.service.js](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/server/src/services/userRole.service.js)): Requires `users.view`, enforces `tenantResolver -> authMiddleware -> tenantDatabase -> requirePermission("users.view")`, queries only `req.tenantConnection`, supports validated `page`, `limit`, `search`, and `status` filters, resolves safe role metadata (`roleId`, `roleName`, `roleSlug`, `roleStatus`), and excludes `passwordHash`.
-   - `GET /api/permissions` ([permissionRoutes.js](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/server/src/routes/permissionRoutes.js), [permissionController.js](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/server/src/controllers/permissionController.js), [index.js](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/server/src/routes/index.js)): Requires `roles.view`, enforces the same middleware chain, and serves the read-only 20-key `PERMISSION_CATALOGUE` + `VALID_PERMISSION_KEYS` from `server/src/constants/permissions.js` with zero duplication.
-2. **Production `TENANT_BASE_DOMAINS` Hardening (`server/src/config/env.js`):**
-   - Root cause: When `NODE_ENV=production` ran with `TENANT_BASE_DOMAINS` containing `localhost` or `*.localhost` (e.g., shared environment configs), `env.js` kept those local entries in `TENANT_BASE_DOMAINS`.
-   - Fix: When `isProduction` is `true`, `env.js` explicitly filters out `localhost` and `*.localhost` from `configuredDomains` before building `TENANT_BASE_DOMAINS`, preserving local development behavior (`NODE_ENV !== "production"`).
-3. **Frontend Live RBAC Integration (`client/src/`):**
-   - Created [rbacService.js](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/client/src/services/rbacService.js) using `api.js` (Bearer token + `X-Tenant-Host`) plus centralized `extractRbacError` handling for `401`, `403`, `409`, and network errors. Also updated [api.js](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/client/src/services/api.js) with `.js` import extension and optional `import.meta.env?.` access for native Node ESM test compatibility.
-   - Replaced static demo data in [RolesPage.jsx](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/client/src/pages/RolesPage.jsx) with live `/api/roles`, `/api/permissions`, and `custom_roles` feature flag checks, permission-grouped checkboxes over the 20 catalogue keys, `can('roles.create' | 'roles.update' | 'roles.delete')` controls, and `refreshPermissions()` sync after edits.
-   - Replaced static demo data in [MembersPage.jsx](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/client/src/pages/MembersPage.jsx) with live `/api/users`, `/api/invitations`, `/api/roles`, and `/api/users/:id/role`, supporting search, pagination, role assignment (with self-change block), invitation creation (explicitly surfacing `emailDelivery.sent: false`), and pending invitation revocation.
-   - Added [FeaturesPage.jsx](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/client/src/pages/FeaturesPage.jsx) (`/features`, protected by `features.view` / `features.manage`) and public [AcceptInvitation.jsx](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/client/src/pages/AcceptInvitation.jsx) (`/invitations/accept` calling `POST /api/invitations/accept`).
-   - Updated [App.jsx](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/client/src/App.jsx), [Dashboard.jsx](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/client/src/pages/Dashboard.jsx), and [Dashboard.css](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/client/src/styles/Dashboard.css) for new routes, navigation filtering, avatar guard (`can('settings.view')`), and feedback/loading styles.
+   - `GET /api/permissions` ([permissionRoutes.js](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/server/src/routes/permissionRoutes.js), [permissionController.js](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/server/src/controllers/permissionController.js), [index.js](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/server/src/routes/index.js)): Requires `roles.view`, enforces the same middleware chain, and serves the read-only 20-key `PERMISSION_CATALOGUE` + `VALID_PERMISSION_KEYS` from [permissions.js](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/server/src/constants/permissions.js).
+2. **Invitation Manual-Sharing Workflow (`invitation.service.js`, `MembersPage.jsx`, `AcceptInvitation.jsx`):**
+   - Email provider integration is not implemented (`emailDelivery.sent: false`, `status: "NOT_IMPLEMENTED"`).
+   - `POST /api/invitations` returns a one-time `manualShare` object (`token`, `acceptPath`, and validated `invitationUrl`) only to the authorized inviter at creation time, while persisting only SHA-256 `tokenHash` (`select: false`), omitting tokens from `GET /api/invitations` and `AuditLog`, and supporting atomic acceptance (`POST /api/invitations/accept`) + one-click link copying in `MembersPage.jsx`.
+3. **`AuthProvider` Permission Refresh Race-Condition Fix (`AuthProvider.jsx`, `authRefresh.js`, `tenantService.js`):**
+   - Added generation tracking (`authOperationRef`, `refreshSeqRef`) + `AbortController` (`refreshAbortRef`) in [authRefresh.js](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/client/src/utils/authRefresh.js) and [AuthProvider.jsx](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/client/src/context/AuthProvider.jsx).
+   - Pending `/api/auth/me` requests are aborted on logout, new login, tenant switch, overlapping refresh, or unmount, and late stale responses are ignored without restoring stale users or overwriting newer sessions.
+4. **Unused Demo Page Removed & Live Frontend Integrated:**
+   - Removed obsolete demo `client/src/pages/FeatureFlagsPage.jsx` and its dead demo CSS rules from [Dashboard.css](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/client/src/styles/Dashboard.css).
+   - Preserved [FeaturesPage.jsx](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/client/src/pages/FeaturesPage.jsx) (`/features`), [RolesPage.jsx](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/client/src/pages/RolesPage.jsx) (`/roles`), [MembersPage.jsx](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/client/src/pages/MembersPage.jsx) (`/users`), [AcceptInvitation.jsx](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/client/src/pages/AcceptInvitation.jsx) (`/invitations/accept`), [App.jsx](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/client/src/App.jsx), [Dashboard.jsx](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/client/src/pages/Dashboard.jsx), and [rbacService.js](file:///c:/Users/kkaay/OneDrive/Desktop/TenantOs-12/client/src/services/rbacService.js).
+5. **Security & Environment Hardening (`env.js`, `tenantTransaction.js`, `role.validator.js`):**
+   - Filtered `localhost` / `*.localhost` from `TENANT_BASE_DOMAINS` in production (`NODE_ENV=production`).
+   - Hardened `parsePagination()` to reject non-scalar/malformed query inputs with `400 VALIDATION_ERROR`.
+   - Enforced explicit once-only transaction execution in `tenantTransaction.js` with `extractServerTypes()` checks so ambiguous `"Single"` topologies are never silently downgraded to non-transactional execution.
 
 ---
 
-## 2. Existing Functionality Reused
+## 2. Preserved & Untouched Shared Modules
 
-- Master DB & tenant resolver (`tenantResolver.js`, `tenant.service.js`, `Tenant.js`).
-- Member 2's connection manager (`server/src/config/tenantConnectionManager.js` — **0 changes**).
-- Member 2's tenant-scoped schemas (`Role.js`, `User.js`, `Invitation.js`, `FeatureFlag.js`, `AuditLog.js`) and model helpers (`tenantModels.js`, `rbacModels.js`).
-- Member 4's `auth.controller.js` (`login`, `getCurrentUser`, `resolveCurrentUserRole`), `authMiddleware.js`, `token.js` (**0 changes**), `AuthProvider.jsx`, and `ProtectedRoute.jsx`.
-- Phase 2–7 permission catalogue, `permission.service.js`, `requirePermission.js`, `rbacAuthority.service.js`, `audit.service.js`, and `tenantTransaction.js`.
+- `server/src/config/tenantConnectionManager.js` (Member 2): **0 bytes diff**.
+- `server/src/utils/token.js` (Member 4): **0 bytes diff** (JWT audience discrepancy documented cleanly in `docs/Project_api&security.md` Section 17).
+- `server/src/routes/{role,invitation,user}.routes.js` & matching standalone controllers remain unmounted in `routes/index.js` while their unit suites continue passing under `npm run test:rbac`.
 
 ---
 
-## 3. New & Modified Files
-
-- **Created:** `server/src/controllers/permissionController.js`, `server/src/routes/permissionRoutes.js`, `server/src/scripts/testPhase8Integration.js`, `client/src/services/rbacService.js`, `client/src/pages/FeaturesPage.jsx`, `client/src/pages/AcceptInvitation.jsx`, `client/src/tests/rbacIntegration.test.js`, `docs/WEEK3_PHASE8_INTEGRATION_REPORT.md`, `docs/WEEK3_PHASE9_TEST_REPORT.md`, `docs/RBAC_Test_Report_Member1_Week3.md`
-- **Modified:** `server/src/config/env.js`, `server/src/routes/index.js`, `server/src/routes/userRoleRoutes.js`, `server/src/controllers/userRoleController.js`, `server/src/services/userRole.service.js`, `server/src/scripts/testWeek1Backend.js`, `server/package.json`, `client/src/services/api.js`, `client/src/pages/RolesPage.jsx`, `client/src/pages/MembersPage.jsx`, `client/src/pages/Dashboard.jsx`, `client/src/App.jsx`, `client/src/styles/Dashboard.css`
-
----
-
-## 4. API Endpoints & Permission Requirements
+## 3. Canonical API Endpoints & Permission Requirements
 
 | Endpoint | Method | Middleware / Permission |
 |---|---|---|
@@ -62,17 +57,8 @@
 
 ---
 
-## 5. Integration Status Across Team Members
+## 4. Known Limitations
 
-- **Member 1 (Backend Integration, RBAC & Security):** Complete (`GET /api/users`, `GET /api/permissions`, `env.js` production fix, Phase 8/9 security tests, documentation).
-- **Member 2 (Database Architecture & Schemas):** Models/indexes verified in mocked/schema tests; live MongoDB Atlas DB suite blocked by offline sandbox network (`querySrv ETIMEOUT`).
-- **Member 3 (Frontend Integration):** Complete code integration across `RolesPage`, `MembersPage`, `FeaturesPage`, `AcceptInvitation`, `Dashboard`, and `App`; production build & ESLint pass cleanly; live browser E2E not run offline.
-- **Member 4 (Authentication Integration):** `auth.controller.js`, `authMiddleware.js`, `token.js`, `AuthProvider.jsx`, `ProtectedRoute.jsx` verified and preserved cleanly.
-
----
-
-## 6. Known Limitations & Remaining Tasks
-
-- **Live Atlas Connectivity:** Automated backend tests use mocked tenant Mongoose connections; `roleSeed.test.js`, `invitationConstraints.test.js`, `roleReferenceIntegrity.test.js`, and `featureAuditIsolation.test.js` require live Atlas access (`BLOCKED` in offline sandbox).
-- **Outbound Email Delivery:** Not implemented (`emailDelivery.sent: false`, `status: "NOT_IMPLEMENTED"`).
-- **Live Browser E2E:** Run `npm run dev` in `server/` and `client/` with a live Atlas cluster to manually verify browser flows on `acme.localhost:5173` and `globex.localhost:5173`.
+- **Live Atlas Connectivity:** Offline sandbox blocks remote Atlas DNS/SRV queries; live Atlas DB integration suites require online execution.
+- **Outbound Email Delivery:** Not implemented (`emailDelivery.sent: false`, `status: "NOT_IMPLEMENTED"`); handled via documented one-time `manualShare` workflow.
+- **Live Browser E2E:** Run `npm run dev` in `server/` and `client/` against live Atlas to verify full interactive flows after these final changes.

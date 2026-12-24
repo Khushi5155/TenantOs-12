@@ -50,14 +50,28 @@ function attachStores(conn, { users = [], roles = [], invitations = [], features
         return Array.isArray(input) ? created : created[0];
     };
 
-    User.findById = (id) => ({
-        select: () => ({
-            lean: async () => users.find((u) => String(u._id) === String(id)) || null
-        })
-    });
-    User.findOne = (query = {}) => ({
-        lean: async () => users.find((u) => u.email === query.email) || null
-    });
+    User.findById = (id) => {
+        const match = () => users.find((u) => String(u._id) === String(id)) || null;
+        return {
+            select: () => ({
+                lean: async () => match(),
+                then: (resolve, reject) => Promise.resolve(match()).then(resolve, reject)
+            }),
+            lean: async () => match(),
+            then: (resolve, reject) => Promise.resolve(match()).then(resolve, reject)
+        };
+    };
+    User.findOne = (query = {}) => {
+        const match = () => users.find((u) => u.email === query.email) || null;
+        return {
+            select: () => ({
+                lean: async () => match(),
+                then: (resolve, reject) => Promise.resolve(match()).then(resolve, reject)
+            }),
+            lean: async () => match(),
+            then: (resolve, reject) => Promise.resolve(match()).then(resolve, reject)
+        };
+    };
     User.create = async (input) => {
         const list = Array.isArray(input) ? input : [input];
         const created = [];
@@ -80,6 +94,22 @@ function attachStores(conn, { users = [], roles = [], invitations = [], features
         }),
         lean: async () => roles.find((r) => String(r._id) === String(id)) || null
     });
+    Role.findOne = (query = {}) => {
+        const match = () =>
+            roles.find(
+                (r) =>
+                    (!query._id || String(r._id) === String(query._id)) &&
+                    (!query.slug || r.slug === query.slug) &&
+                    (!query.status || r.status === query.status)
+            ) || null;
+        return {
+            select: () => ({
+                lean: async () => match(),
+                then: (resolve, reject) => Promise.resolve(match()).then(resolve, reject)
+            }),
+            lean: async () => match()
+        };
+    };
 
     FeatureFlag.findOne = (query = {}) => ({
         select: () => ({
@@ -136,6 +166,14 @@ function attachStores(conn, { users = [], roles = [], invitations = [], features
         for (const payload of list) {
             const modelDoc = new Invitation(payload);
             await modelDoc.validate();
+            if (
+                payload.status === "pending" &&
+                invitations.some((i) => i.email === payload.email && i.status === "pending")
+            ) {
+                const dupErr = new Error("Duplicate pending invitation");
+                dupErr.code = 11000;
+                throw dupErr;
+            }
             const plain = {
                 ...payload,
                 _id: modelDoc._id,
@@ -229,6 +267,8 @@ describe("Week 3 Phase 6B: User Invitation APIs (Mocked DB)", () => {
     let baseUrl;
     let acmeInvitations;
     let acmeUsers;
+    let acmeRoles;
+    let acmeAuditLogs;
     let globexInvitations;
 
     before(async () => {
@@ -249,12 +289,13 @@ describe("Week 3 Phase 6B: User Invitation APIs (Mocked DB)", () => {
     beforeEach(() => {
         acmeInvitations = [];
         globexInvitations = [];
+        acmeAuditLogs = [];
         acmeUsers = [
             { _id: acmeAdminId, email: "admin@acme.com", role: "admin", roleId: acmeAdminRoleId, status: "active" },
             { _id: acmeInviterId, email: "hr@acme.com", role: "manager", roleId: acmeInviterRoleId, status: "active" }
         ];
 
-        const acmeRoles = [
+        acmeRoles = [
             {
                 _id: acmeAdminRoleId,
                 name: "Admin",
@@ -287,6 +328,7 @@ describe("Week 3 Phase 6B: User Invitation APIs (Mocked DB)", () => {
             users: acmeUsers,
             roles: acmeRoles,
             invitations: acmeInvitations,
+            auditLogs: acmeAuditLogs,
             features: [{ key: "user_invitations", enabled: true }]
         });
         attachStores(globexConn, {
@@ -323,22 +365,39 @@ describe("Week 3 Phase 6B: User Invitation APIs (Mocked DB)", () => {
         assert.equal(escalateInvite.status, 403);
         assert.equal(escalateInvite.body.code, "INSUFFICIENT_PERMISSION_AUTHORITY");
 
-        // Admin invites Viewer
+        // Admin invites Viewer -> receives one-time manualShare payload while keeping DB & invitation hashed-only
         const inviteRes = await requestJson(baseUrl, "/api/invitations", {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
                 "X-Tenant-Host": "acme.localhost",
+                Origin: "http://acme.localhost:5173",
                 Authorization: `Bearer ${adminToken}`
             },
             body: JSON.stringify({ email: "NewUser@Acme.com", roleId: acmeViewerRoleId.toString() })
         });
         assert.equal(inviteRes.status, 201);
         assert.equal(inviteRes.body.data.emailDelivery.sent, false);
+        assert.equal(inviteRes.body.data.emailDelivery.status, "NOT_IMPLEMENTED");
         assert.equal("token" in inviteRes.body.data.invitation, false);
         assert.equal("tokenHash" in inviteRes.body.data.invitation, false);
+        assert.equal(inviteRes.body.data.manualShare.enabled, true);
+        assert.equal(inviteRes.body.data.manualShare.deliveryMethod, "manual_link");
+        assert.match(inviteRes.body.data.manualShare.token, /^[a-f0-9]{64}$/);
+        assert.equal(
+            inviteRes.body.data.manualShare.invitationUrl,
+            `http://acme.localhost:5173/invitations/accept?token=${inviteRes.body.data.manualShare.token}&email=newuser%40acme.com`
+        );
         assert.equal(acmeInvitations.length, 1);
-        assert.match(acmeInvitations[0].tokenHash, /^[a-f0-9]{64}$/);
+        assert.equal("token" in acmeInvitations[0], false);
+        assert.equal(
+            acmeInvitations[0].tokenHash,
+            hashInvitationToken(inviteRes.body.data.manualShare.token)
+        );
+        assert.equal(
+            JSON.stringify(acmeAuditLogs).includes(inviteRes.body.data.manualShare.token),
+            false
+        );
 
         // List hides tokenHash and raw token
         const listRes = await requestJson(baseUrl, "/api/invitations", {
@@ -347,6 +406,44 @@ describe("Week 3 Phase 6B: User Invitation APIs (Mocked DB)", () => {
         assert.equal(listRes.status, 200);
         assert.equal(listRes.body.data.invitations.length, 1);
         assert.equal("tokenHash" in listRes.body.data.invitations[0], false);
+        assert.equal("token" in listRes.body.data.invitations[0], false);
+        assert.equal("manualShare" in listRes.body.data.invitations[0], false);
+
+        // Duplicate email invitation -> 409 INVITATION_ALREADY_EXISTS
+        const dupRes = await requestJson(baseUrl, "/api/invitations", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "X-Tenant-Host": "acme.localhost",
+                Authorization: `Bearer ${adminToken}`
+            },
+            body: JSON.stringify({ email: "newuser@acme.com", roleId: acmeViewerRoleId.toString() })
+        });
+        assert.equal(dupRes.status, 409);
+        assert.equal(dupRes.body.code, "INVITATION_ALREADY_EXISTS");
+
+        // Concurrent duplicate email invitation -> 1x 201 and 1x 409
+        const [concCreate1, concCreate2] = await Promise.all([
+            requestJson(baseUrl, "/api/invitations", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-Tenant-Host": "acme.localhost",
+                    Authorization: `Bearer ${adminToken}`
+                },
+                body: JSON.stringify({ email: "race@acme.com", roleId: acmeViewerRoleId.toString() })
+            }),
+            requestJson(baseUrl, "/api/invitations", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-Tenant-Host": "acme.localhost",
+                    Authorization: `Bearer ${adminToken}`
+                },
+                body: JSON.stringify({ email: "race@acme.com", roleId: acmeViewerRoleId.toString() })
+            })
+        ]);
+        assert.deepEqual([concCreate1.status, concCreate2.status].sort(), [201, 409]);
 
         // Revoke pending invitation
         const revokeRes = await requestJson(baseUrl, `/api/invitations/${inviteRes.body.data.invitation.id}`, {
@@ -355,6 +452,154 @@ describe("Week 3 Phase 6B: User Invitation APIs (Mocked DB)", () => {
         });
         assert.equal(revokeRes.status, 200);
         assert.equal(revokeRes.body.data.invitation.status, "revoked");
+    });
+
+    it("rejects unauthorized creators and invalid/inactive/cross-tenant roles during invitation creation and acceptance", async () => {
+        const viewerId = new mongoose.Types.ObjectId();
+        const inactiveRoleId = new mongoose.Types.ObjectId();
+        acmeUsers.push({
+            _id: viewerId,
+            email: "viewer@acme.com",
+            role: "viewer",
+            roleId: acmeViewerRoleId,
+            status: "active"
+        });
+        acmeRoles.push({
+            _id: inactiveRoleId,
+            name: "Retired",
+            slug: "retired",
+            permissions: ["dashboard.view"],
+            isSystem: false,
+            status: "inactive"
+        });
+
+        const adminToken = generateAccessToken({ id: acmeAdminId.toString(), tenantId: "tenant_acme", role: "admin" });
+        const viewerToken = generateAccessToken({ id: viewerId.toString(), tenantId: "tenant_acme", role: "viewer" });
+
+        // Unauthorized creator -> 403 FORBIDDEN
+        const unauthInvite = await requestJson(baseUrl, "/api/invitations", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "X-Tenant-Host": "acme.localhost",
+                Authorization: `Bearer ${viewerToken}`
+            },
+            body: JSON.stringify({ email: "blocked@acme.com", roleId: acmeViewerRoleId.toString() })
+        });
+        assert.equal(unauthInvite.status, 403);
+        assert.equal(unauthInvite.body.code, "FORBIDDEN");
+
+        // Malformed roleId -> 400 INVALID_ROLE_REFERENCE
+        const malformedRoleRes = await requestJson(baseUrl, "/api/invitations", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "X-Tenant-Host": "acme.localhost",
+                Authorization: `Bearer ${adminToken}`
+            },
+            body: JSON.stringify({ email: "badrole@acme.com", roleId: "not-an-objectid" })
+        });
+        assert.equal(malformedRoleRes.status, 400);
+        assert.equal(malformedRoleRes.body.code, "INVALID_ROLE_REFERENCE");
+
+        // Inactive roleId -> 404 ROLE_NOT_FOUND
+        const inactiveRoleRes = await requestJson(baseUrl, "/api/invitations", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "X-Tenant-Host": "acme.localhost",
+                Authorization: `Bearer ${adminToken}`
+            },
+            body: JSON.stringify({ email: "inactiverole@acme.com", roleId: inactiveRoleId.toString() })
+        });
+        assert.equal(inactiveRoleRes.status, 404);
+        assert.equal(inactiveRoleRes.body.code, "ROLE_NOT_FOUND");
+
+        // Invalid token format/unknown token -> 400 INVITATION_INVALID_TOKEN
+        const invalidTokenRes = await requestJson(baseUrl, "/api/invitations/accept", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Tenant-Host": "acme.localhost" },
+            body: JSON.stringify({
+                token: "f".repeat(64),
+                email: "unknown@acme.com",
+                name: "Unknown",
+                password: "StrongPassword123!"
+            })
+        });
+        assert.equal(invalidTokenRes.status, 400);
+        assert.equal(invalidTokenRes.body.code, "INVITATION_INVALID_TOKEN");
+
+        // If invitation's target role becomes inactive before acceptance -> 404 ROLE_NOT_FOUND
+        const retiredInviteToken = crypto.randomBytes(32).toString("hex");
+        acmeInvitations.push({
+            _id: new mongoose.Types.ObjectId(),
+            email: "retired-role@acme.com",
+            roleId: inactiveRoleId,
+            tokenHash: hashInvitationToken(retiredInviteToken),
+            status: "pending",
+            expiresAt: new Date(Date.now() + 60000),
+            invitedBy: acmeAdminId,
+            acceptedAt: null
+        });
+        const acceptInactiveRole = await requestJson(baseUrl, "/api/invitations/accept", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Tenant-Host": "acme.localhost" },
+            body: JSON.stringify({
+                token: retiredInviteToken,
+                email: "retired-role@acme.com",
+                name: "Retired Target",
+                password: "StrongPassword123!"
+            })
+        });
+        assert.equal(acceptInactiveRole.status, 404);
+        assert.equal(acceptInactiveRole.body.code, "ROLE_NOT_FOUND");
+    });
+
+    it("completes create -> manualShare -> accept -> authenticate lifecycle cleanly", async () => {
+        const adminToken = generateAccessToken({ id: acmeAdminId.toString(), tenantId: "tenant_acme", role: "admin" });
+
+        const createRes = await requestJson(baseUrl, "/api/invitations", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "X-Tenant-Host": "acme.localhost",
+                Origin: "http://acme.localhost:5173",
+                Authorization: `Bearer ${adminToken}`
+            },
+            body: JSON.stringify({ email: "onboard@acme.com", roleId: acmeViewerRoleId.toString() })
+        });
+        assert.equal(createRes.status, 201);
+        const sharedToken = createRes.body.data.manualShare.token;
+
+        const acceptRes = await requestJson(baseUrl, "/api/invitations/accept", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Tenant-Host": "acme.localhost" },
+            body: JSON.stringify({
+                token: sharedToken,
+                email: "onboard@acme.com",
+                name: "Onboarded Member",
+                password: "StrongPassword123!"
+            })
+        });
+        assert.equal(acceptRes.status, 201);
+        assert.equal(acceptRes.body.data.user.role, "viewer");
+
+        // Invitee can immediately authenticate and resolve permissions via /api/auth/login and /api/auth/me
+        const loginRes = await requestJson(baseUrl, "/api/auth/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Tenant-Host": "acme.localhost" },
+            body: JSON.stringify({ email: "onboard@acme.com", password: "StrongPassword123!" })
+        });
+        assert.equal(loginRes.status, 200);
+        const inviteeToken = loginRes.body.data.accessToken;
+        assert.ok(inviteeToken);
+
+        const meRes = await requestJson(baseUrl, "/api/auth/me", {
+            headers: { "X-Tenant-Host": "acme.localhost", Authorization: `Bearer ${inviteeToken}` }
+        });
+        assert.equal(meRes.status, 200);
+        assert.equal(meRes.body.data.user.email, "onboard@acme.com");
+        assert.deepEqual(meRes.body.data.user.permissions, DEFAULT_ROLE_PERMISSIONS.viewer);
     });
 
     it("handles acceptance, email mismatch, expired/revoked/reused tokens, cross-tenant rejection, and concurrent race", async () => {

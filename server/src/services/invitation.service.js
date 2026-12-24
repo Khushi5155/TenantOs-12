@@ -21,6 +21,28 @@ const createHttpError = (statusCode, code, message) => {
     return error;
 };
 
+const SAFE_ORIGIN_PATTERN = /^https?:\/\/[a-z0-9.-]+(?::\d{1,5})?$/i;
+
+const buildManualSharePayload = (req, { rawToken, email, expiresAt }) => {
+    const acceptPath = `/invitations/accept?token=${encodeURIComponent(rawToken)}&email=${encodeURIComponent(email)}`;
+    const requestOrigin = typeof req?.get === "function" ? req.get("origin") : null;
+    const cleanOrigin =
+        typeof requestOrigin === "string" && SAFE_ORIGIN_PATTERN.test(requestOrigin.trim())
+            ? requestOrigin.trim().replace(/\/+$/, "")
+            : null;
+
+    return {
+        enabled: true,
+        deliveryMethod: "manual_link",
+        token: rawToken,
+        acceptPath,
+        invitationUrl: cleanOrigin ? `${cleanOrigin}${acceptPath}` : null,
+        expiresAt,
+        singleUseNotice:
+            "Email delivery is not configured. Copy and share this invitation link securely with the invitee; it will not be shown again."
+    };
+};
+
 const serializeInvitation = (doc) => ({
     id: doc._id,
     email: doc.email,
@@ -158,11 +180,16 @@ const createInvitation = async (req, { email, roleId, expiresInHours }) => {
 
         return {
             invitation: serializeInvitation(createdPlain),
+            manualShare: buildManualSharePayload(req, {
+                rawToken,
+                email,
+                expiresAt: createdPlain.expiresAt
+            }),
             emailDelivery: {
                 sent: false,
                 implemented: false,
                 status: "NOT_IMPLEMENTED",
-                message: "Invitation persisted in tenant database; email delivery service is not implemented"
+                message: "Invitation persisted in tenant database; email delivery service is not implemented. Share the one-time invitation link manually."
             }
         };
     });
@@ -258,6 +285,19 @@ const acceptInvitation = async (req, { token, email, name, password }) => {
         );
 
         if (!acceptedInvite) {
+            const latestInvite = await Invitation.findById(existingInvite._id)
+                .select("status expiresAt")
+                .lean();
+            if (latestInvite?.status === "revoked") {
+                throw createHttpError(409, "INVITATION_REVOKED", "Invitation has been revoked");
+            }
+            if (
+                latestInvite?.status === "expired" ||
+                !(latestInvite?.expiresAt instanceof Date) ||
+                latestInvite.expiresAt.getTime() <= now.getTime()
+            ) {
+                throw createHttpError(400, "INVITATION_EXPIRED", "Invitation has expired");
+            }
             throw createHttpError(
                 409,
                 "INVITATION_ALREADY_ACCEPTED",
