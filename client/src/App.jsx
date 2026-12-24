@@ -16,7 +16,7 @@ function AppRoutes() {
     <Routes>
       <Route path="/" element={<Navigate to="/login" replace />} />
       <Route path="/login" element={<Login />} />
-      {['dashboard', 'users', 'roles', 'projects', 'billing', 'settings'].map(page => (
+      {['dashboard', 'users', 'roles', 'features', 'projects', 'billing', 'settings'].map(page => (
         <Route key={page} path={`/${page}`} element={<Dashboard />} />
       ))}
       <Route path="*" element={<NotFound />} />
@@ -35,3 +35,4 @@ export default function App() {
     </TenantProvider>
   );
 }
+

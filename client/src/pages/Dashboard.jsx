@@ -1,15 +1,16 @@
 ﻿import { useEffect, useState } from 'react';
 import { Link, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { Layers, LayoutDashboard, Users, ShieldCheck, FolderKanban, CreditCard, Settings, LogOut, ArrowUpRight, Building2, Fingerprint, Globe, Menu, X, Activity, Clock, Palette, ChevronRight } from 'lucide-react';
+import { Flag, Layers, LayoutDashboard, Users, ShieldCheck, FolderKanban, CreditCard, Settings, LogOut, ArrowUpRight, Building2, Fingerprint, Globe, Menu, X, Activity, Clock, Palette, ChevronRight } from 'lucide-react';
 import { useTenant } from '../hooks/useTenant';
 import { useAuth } from '../hooks/useAuth';
 import { sanitizeHexColor, getSafeLogoUrl } from '../utils/branding';
 import MembersPage from './MembersPage';
 import RolesPage from './RolesPage';
+import FeatureFlagsPage from './FeatureFlagsPage';
 import '../styles/Dashboard.css';
 
 const modules = [
-  ['Overview','/dashboard',LayoutDashboard], ['Members','/users',Users], ['Roles & access','/roles',ShieldCheck], ['Projects','/projects',FolderKanban], ['Billing','/billing',CreditCard], ['Settings','/settings',Settings]
+  ['Overview','/dashboard',LayoutDashboard], ['Members','/users',Users], ['Roles & access','/roles',ShieldCheck], ['Feature Settings','/features',Flag], ['Projects','/projects',FolderKanban], ['Billing','/billing',CreditCard], ['Settings','/settings',Settings]
 ];
 
 function readSessionExpiry() {
@@ -169,12 +170,14 @@ export default function Dashboard() {
             <article className="tb-card tb-feature"><div className="tb-orbits" aria-hidden="true"><i/><i/><i/><Layers size={40}/></div><span>YOUR WORKSPACE</span><h2>One platform.<br/>Your own space.</h2><Link to="/settings">Explore workspace <ArrowUpRight size={16}/></Link></article>
           </div>
           <section className="tb-analytics"><header><div><span className="tb-icon"><Activity size={18}/></span><h2>Workspace activity</h2></div><span className="tb-tag">Not connected</span></header><div className="tb-chart" aria-label="Activity data unavailable"><div className="tb-chart-bars" aria-hidden="true">{Array.from({length:7},(_,i)=><span key={i}/>)}</div><div className="tb-chart-message"><Activity size={24}/><strong>Activity data isn't available yet</strong><small>Usage tracking will appear here when its API is connected.</small></div></div><div className="tb-chart-footer"><span>Usage & analytics</span><span>Awaiting integration</span></div></section>
-        </div><aside className="tb-right"><div className="tb-shortcuts"><Link to="/users"><Users size={22}/><span>Members</span></Link><Link to="/roles"><ShieldCheck size={22}/><span>Access</span></Link></div><section className="tb-info"><div className="tb-info-head"><span className="tb-icon"><Building2 size={18}/></span><span>{logo&&<img className="tb-company-logo" src={logo} alt={`${company} logo`}/>}</span></div><small>Organization</small><strong>{company}</strong></section><section className="tb-info"><div className="tb-info-head"><span className="tb-icon"><Globe size={18}/></span></div><small>Workspace address</small><strong>{window.location.hostname}</strong></section><section className="tb-info"><div className="tb-info-head"><span className="tb-icon"><Palette size={18}/></span><Link to="/settings" aria-label="Brand settings"><ArrowUpRight size={17}/></Link></div><small>Brand identity</small><div className="tb-swatches"><i style={{background:primary}}/><i style={{background:secondary}}/> <strong>Dynamic theme</strong></div></section><section className="tb-info"><div className="tb-info-head"><span className="tb-icon"><Clock size={18}/></span></div><small>Session expires</small><strong>{new Date(expiry).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</strong><small>{user.email}</small></section></aside></div>:pathname==='/users'?<MembersPage />:pathname==='/roles'?<RolesPage />:<section className="tb-placeholder"><span className="tb-icon"><CurrentIcon size={24} /></span><h2>{current[0]}</h2><p>This module is planned for a future implementation phase. No management API is connected yet.</p><Link className="tb-dark-button" to="/dashboard">Back to overview</Link></section>}
+        </div><aside className="tb-right"><div className="tb-shortcuts"><Link to="/users"><Users size={22}/><span>Members</span></Link><Link to="/roles"><ShieldCheck size={22}/><span>Access</span></Link></div><section className="tb-info"><div className="tb-info-head"><span className="tb-icon"><Building2 size={18}/></span><span>{logo&&<img className="tb-company-logo" src={logo} alt={`${company} logo`}/>}</span></div><small>Organization</small><strong>{company}</strong></section><section className="tb-info"><div className="tb-info-head"><span className="tb-icon"><Globe size={18}/></span></div><small>Workspace address</small><strong>{window.location.hostname}</strong></section><section className="tb-info"><div className="tb-info-head"><span className="tb-icon"><Palette size={18}/></span><Link to="/settings" aria-label="Brand settings"><ArrowUpRight size={17}/></Link></div><small>Brand identity</small><div className="tb-swatches"><i style={{background:primary}}/><i style={{background:secondary}}/> <strong>Dynamic theme</strong></div></section><section className="tb-info"><div className="tb-info-head"><span className="tb-icon"><Clock size={18}/></span></div><small>Session expires</small><strong>{new Date(expiry).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</strong><small>{user.email}</small></section></aside></div>:pathname==='/users'?<MembersPage />:pathname==='/roles'?<RolesPage />:pathname==='/features'?<FeatureFlagsPage />:<section className="tb-placeholder"><span className="tb-icon"><CurrentIcon size={24} /></span><h2>{current[0]}</h2><p>This module is planned for a future implementation phase. No management API is connected yet.</p><Link className="tb-dark-button" to="/dashboard">Back to overview</Link></section>}
         <footer className="tb-footer"><span>&copy; {new Date().getFullYear()} {company}</span><span>Powered by <strong>TenantOS</strong></span></footer>
       </main>
     </div>
   </div>;
 }
+
+
 
 
 
