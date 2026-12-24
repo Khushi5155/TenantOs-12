@@ -21,29 +21,11 @@ import {
   saveAuthSession,
 } from "../utils/authSession";
 import { isTenantSessionMatch } from "../utils/authUtils";
-
-function readTokenClaims(token) {
-  try {
-    if (typeof token !== "string") return null;
-    const parts = token.split(".");
-    if (parts.length !== 3) return null;
-    const payloadPart = parts[1];
-    const claims = JSON.parse(
-      atob(
-        payloadPart
-          .replace(/-/g, "+")
-          .replace(/_/g, "/")
-          .padEnd(Math.ceil(payloadPart.length / 4) * 4, "=")
-      )
-    );
-    if (!Number.isFinite(claims.exp) || claims.exp * 1000 <= Date.now()) {
-      return null;
-    }
-    return claims;
-  } catch {
-    return null;
-  }
-}
+import {
+  executePermissionRefresh,
+  isAbortOrCancelError,
+  readValidTokenClaims,
+} from "../utils/authRefresh";
 
 export function AuthProvider({ children }) {
   const { tenant, loading: tenantLoading } = useTenant();
@@ -54,9 +36,22 @@ export function AuthProvider({ children }) {
 
   const authOperationRef = useRef(0);
   const currentTenantRef = useRef(null);
+  const refreshSeqRef = useRef(0);
+  const refreshAbortRef = useRef(null);
+  const isMountedRef = useRef(true);
 
   const tenantId = tenant?.tenantId;
   const hostname = getTenantHostname();
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    const abortControllerRef = refreshAbortRef;
+    return () => {
+      isMountedRef.current = false;
+      authOperationRef.current += 1;
+      abortControllerRef.current?.abort();
+    };
+  }, []);
 
   useLayoutEffect(() => {
     currentTenantRef.current = tenantId
@@ -65,11 +60,14 @@ export function AuthProvider({ children }) {
 
     // Invalidate operations started for the previous tenant.
     authOperationRef.current += 1;
+    refreshAbortRef.current?.abort();
   }, [tenantId]);
 
   const logout = useCallback(() => {
-    // Invalidate all pending login and verification operations.
+    // Invalidate all pending login, verification, and permission refresh operations.
     authOperationRef.current += 1;
+    refreshSeqRef.current += 1;
+    refreshAbortRef.current?.abort();
 
     clearAuthSession();
     setUser(null);
@@ -84,6 +82,8 @@ export function AuthProvider({ children }) {
       }
 
       const operationId = ++authOperationRef.current;
+      refreshSeqRef.current += 1;
+      refreshAbortRef.current?.abort();
       const requestedTenantId = String(tenantId);
 
       const isCurrentOperation = () =>
@@ -184,49 +184,18 @@ export function AuthProvider({ children }) {
   );
 
   const refreshPermissions = useCallback(async () => {
-    if (tenantLoading || !tenantId) {
-      throw new Error("Workspace information is unavailable.");
-    }
-
-    const requestedTenantId = String(tenantId);
-    const token = sessionStorage.getItem("accessToken");
-    const claims = readTokenClaims(token);
-
-    if (
-      !token ||
-      !claims ||
-      !isTenantSessionMatch(
-        sessionStorage.getItem("tenantId"),
-        claims.tenantId,
-        requestedTenantId
-      )
-    ) {
-      clearAuthSession();
-      setUser(null);
-      setAuthError("SESSION_INVALID");
-      throw new Error("Authentication session is unavailable.");
-    }
-
-    const response = await getCurrentUser();
-    const verifiedUser =
-      response?.data?.user || response?.user || response?.data;
-
-    if (
-      !verifiedUser ||
-      !(verifiedUser.id || verifiedUser._id) ||
-      (verifiedUser.tenantId &&
-        String(verifiedUser.tenantId) !== requestedTenantId)
-    ) {
-      clearAuthSession();
-      setUser(null);
-      setAuthError("TENANT_MISMATCH");
-      throw new Error("Tenant mismatch detected.");
-    }
-
-    saveAuthSession(verifiedUser, token, requestedTenantId);
-    setUser(verifiedUser);
-    setAuthError(null);
-    return verifiedUser;
+    return executePermissionRefresh({
+      tenantId,
+      tenantLoading,
+      getCurrentUser,
+      authOperationRef,
+      currentTenantRef,
+      refreshSeqRef,
+      refreshAbortRef,
+      isMountedRef,
+      setUser,
+      setAuthError,
+    });
   }, [tenantId, tenantLoading]);
 
   useEffect(() => {
@@ -235,6 +204,8 @@ export function AuthProvider({ children }) {
     }
 
     let active = true;
+    const verifyAbortController =
+      typeof AbortController === "function" ? new AbortController() : null;
 
     const requestedTenantId = tenantId
       ? String(tenantId)
@@ -244,6 +215,7 @@ export function AuthProvider({ children }) {
 
     const isCurrentVerification = (token) =>
       active &&
+      isMountedRef.current &&
       authOperationRef.current === operationId &&
       currentTenantRef.current === requestedTenantId &&
       sessionStorage.getItem("accessToken") === token &&
@@ -260,7 +232,7 @@ export function AuthProvider({ children }) {
       }
 
       const token = sessionStorage.getItem("accessToken");
-      const claims = readTokenClaims(token);
+      const claims = readValidTokenClaims(token);
 
       if (
         !isSessionForTenant(requestedTenantId) ||
@@ -283,7 +255,9 @@ export function AuthProvider({ children }) {
       }
 
       try {
-        const response = await getCurrentUser();
+        const response = await getCurrentUser(
+          verifyAbortController ? { signal: verifyAbortController.signal } : {}
+        );
 
         if (!isCurrentVerification(token)) {
           return;
@@ -313,7 +287,7 @@ export function AuthProvider({ children }) {
 
         setUser(verifiedUser);
       } catch (error) {
-        if (isCurrentVerification(token)) {
+        if (!isAbortOrCancelError(error) && isCurrentVerification(token)) {
           clearAuthSession();
           setUser(null);
 
@@ -325,6 +299,7 @@ export function AuthProvider({ children }) {
       } finally {
         if (
           active &&
+          isMountedRef.current &&
           authOperationRef.current === operationId
         ) {
           setLoading(false);
@@ -336,6 +311,7 @@ export function AuthProvider({ children }) {
 
     return () => {
       active = false;
+      verifyAbortController?.abort();
     };
   }, [tenantId, tenantLoading]);
 

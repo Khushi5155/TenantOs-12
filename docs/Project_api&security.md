@@ -1429,3 +1429,27 @@ All Week 1 error responses (`errorHandler.js`) return:
 - **Implemented & Tested (Offline Suite)**: Express setup, env validation, `Tenant` schema validation, `User` schema contract (exported as schema only, not registered on master DB), `tenantResolver`, `/api/health`, `/api/tenant/resolve`, test-mode `/api/auth/login` & `/api/auth/me` + `authMiddleware`, CORS, error handler + URI redaction, `password.js` & `token.js` (`issuer: "tenantos"`), Week 1 test user fixtures.
 - **Not Yet Tested in Current Offline Run**: Live MongoDB Atlas scripts (`test:tenants`, `test:validation`, `test:updates`) and interactive Chrome browser session (requires `.env` with `MASTER_DATABASE_URI` and Chrome remote debugging).
 - **Deferred to Week 2**: Persistent tenant `User` database queries, dynamic tenant DB connections & Mongoose pooling, production login backed by tenant DBs, `/api/tenant/branding` standalone endpoint, RBAC middleware, and Stripe metered billing.
+
+---
+
+# 17. Week 3 Implemented Contracts & Reconciliation Notes
+
+This section reconciles the full 4-week draft specification above (Sections 1–15) against the actual Week 3 codebase:
+
+1. **Permission Key Syntax (`server/src/constants/permissions.js`):** Implemented canonical keys use dot notation (`module.action`), 20 immutable keys across Dashboard (`dashboard.view`), Users (`users.view`, `users.invite`, `users.update`, `users.remove`), Roles (`roles.view`, `roles.create`, `roles.update`, `roles.delete`, `roles.assign`), Projects (`projects.view`, `projects.create`, `projects.update`, `projects.delete`), Billing (`billing.view`, `billing.manage`), Settings (`settings.view`, `settings.update`), and Features (`features.view`, `features.manage`) rather than the illustrative colon syntax (`users:view`) in Sections 4 & 7.
+2. **Mounted Week 3 APIs (`server/src/routes/index.js`):**
+   - `GET /api/health`, `GET /api/tenant/resolve` (public; `branding` included inside `GET /api/tenant/resolve` data)
+   - `POST /api/auth/login` (backed by tenant DB `User` model), `GET /api/auth/me` (returns tenant DB `User` + resolved `Role` + live `permissions`)
+   - `GET /api/roles`, `GET /api/roles/:id`, `POST /api/roles`, `PATCH /api/roles/:id`, `DELETE /api/roles/:id`
+   - `GET /api/permissions`
+   - `GET /api/users`, `GET /api/users/:id/role`, `PATCH /api/users/:id/role`
+   - `GET /api/invitations`, `POST /api/invitations` (returns one-time `manualShare` link/token + `emailDelivery.sent: false`), `POST /api/invitations/accept`, `DELETE /api/invitations/:id`
+   - `GET /api/features`, `PATCH /api/features/:key`
+   - *(Billing/Usage CRUD and Stripe webhooks remain planned for Week 4.)*
+3. **Standardized Error Shape (`server/src/middleware/errorHandler.js`):** Actual responses use `{ success: false, code, message }` (for example `AUTH_TOKEN_MISSING`, `INVALID_TOKEN`, `TENANT_MISMATCH`, `TENANT_INACTIVE`, `FORBIDDEN`, `FEATURE_DISABLED`, `TENANT_DATABASE_UNAVAILABLE`) rather than nested `error: { code, details }`.
+4. **JWT Audience Contract Discrepancy (`server/src/utils/token.js`):**
+   - Sections 5 & 8 of this draft mention `iss: "tenantos-api"` and `aud: "tenantos-client"`.
+   - Member 4's implemented `token.js` signs `{ tenantId, role }` with `{ subject, expiresIn, issuer: "tenantos", algorithm: "HS256" }` and verifies `{ issuer: "tenantos", algorithms: ["HS256"] }` without an `aud` claim (consistent with `docs/week3-member4-auth-review.md`).
+   - Because `token.js` is shared with Member 4 and all existing auth fixtures/suites expect the current token contract, audience enforcement was **not** unilaterally introduced in Week 3; enabling `aud` validation requires coordinated updates across `token.js`, `authMiddleware.test.js`, and token-generating helpers with Member 4.
+5. **Client Token Handling (`client/src/utils/authSession.js`):** Browser session state uses `sessionStorage` (`accessToken`, `tenantId`, `user`) with `Authorization: Bearer <token>` and `X-Tenant-Host` headers rather than HttpOnly cookies in Week 3.
+6. **Audit Log Immutability Scope (`server/src/models/AuditLog.js`):** Application-level Mongoose hooks block updates and deletes (`403 AUDIT_LOG_IMMUTABLE`), while database-level WORM/role restrictions depend on MongoDB user privilege configuration in deployment.

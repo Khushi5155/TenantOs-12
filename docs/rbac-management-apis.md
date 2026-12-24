@@ -23,11 +23,17 @@ All RBAC endpoints execute exclusively within the tenant resolved by `tenantReso
 | `POST` | `/api/invitations/accept` | `tenantResolver -> acceptRateLimiter -> tenantDatabase` *(public token acceptance; no JWT)* |
 | `DELETE` | `/api/invitations/:id` | `tenantResolver -> authMiddleware -> tenantDatabase -> requirePermission("users.invite")` *(requires `user_invitations` feature)* |
 
-### User Role Assignment (`/api/users`)
+### User Management & Role Assignment (`/api/users`)
 | Method | Path | Middleware / Permission |
 |---|---|---|
+| `GET` | `/api/users` | `tenantResolver -> authMiddleware -> tenantDatabase -> requirePermission("users.view")` |
 | `GET` | `/api/users/:id/role` | `tenantResolver -> authMiddleware -> tenantDatabase -> requirePermission("users.view")` |
 | `PATCH` | `/api/users/:id/role` | `tenantResolver -> authMiddleware -> tenantDatabase -> requirePermission("roles.assign")` |
+
+### Permission Catalogue (`/api/permissions`)
+| Method | Path | Middleware / Permission |
+|---|---|---|
+| `GET` | `/api/permissions` | `tenantResolver -> authMiddleware -> tenantDatabase -> requirePermission("roles.view")` |
 
 ### Feature Flags (`/api/features`)
 | Method | Path | Middleware / Permission |
@@ -68,6 +74,55 @@ All RBAC endpoints execute exclusively within the tenant resolved by `tenantReso
 }
 ```
 
+### List Tenant Users (`GET /api/users`)
+Query params: `?page=1&limit=20&search=<optional>&status=<active|inactive>` (`page` bounded 1–10000, `limit` bounded 1–100, strict scalar decimal integers via `parsePagination()`).
+
+**Response (`200`):**
+```json
+{
+  "success": true,
+  "message": "Users retrieved successfully",
+  "data": {
+    "users": [
+      {
+        "id": "...",
+        "name": "Acme Admin",
+        "email": "admin@acme.com",
+        "status": "active",
+        "roleId": "...",
+        "roleName": "Admin",
+        "roleSlug": "admin",
+        "roleStatus": "active",
+        "legacyRole": "admin",
+        "createdAt": "...",
+        "updatedAt": "..."
+      }
+    ],
+    "pagination": {
+      "total": 1,
+      "page": 1,
+      "limit": 20,
+      "totalPages": 1
+    }
+  }
+}
+```
+
+### Get Permission Catalogue (`GET /api/permissions`)
+**Response (`200`):**
+```json
+{
+  "success": true,
+  "message": "Permissions retrieved successfully",
+  "data": {
+    "permissions": [
+      { "key": "dashboard.view", "module": "Dashboard", "description": "View workspace dashboard" }
+    ],
+    "keys": ["dashboard.view", "users.view", "..."]
+  }
+}
+```
+
 ### Create Invitation (`POST /api/invitations`)
 **Request:**
 ```json
@@ -88,13 +143,24 @@ All RBAC endpoints execute exclusively within the tenant resolved by `tenantReso
       "email": "newmember@acme.com",
       "roleId": "675b...",
       "status": "pending",
-      "expiresAt": "2026-12-25T..."
+      "expiresAt": "2026-12-25T...",
+      "invitedBy": "...",
+      "acceptedAt": null
+    },
+    "manualShare": {
+      "enabled": true,
+      "deliveryMethod": "manual_link",
+      "token": "<one-time-64-char-hex-token>",
+      "acceptPath": "/invitations/accept?token=...&email=newmember%40acme.com",
+      "invitationUrl": "http://acme.localhost:5173/invitations/accept?token=...&email=newmember%40acme.com",
+      "expiresAt": "2026-12-25T...",
+      "singleUseNotice": "Email delivery is not configured. Copy and share this invitation link securely with the invitee; it will not be shown again."
     },
     "emailDelivery": {
       "sent": false,
       "implemented": false,
       "status": "NOT_IMPLEMENTED",
-      "message": "Invitation persisted in tenant database; email delivery service is not implemented"
+      "message": "Invitation persisted in tenant database; email delivery service is not implemented. Share the one-time invitation link manually."
     }
   }
 }
@@ -110,7 +176,31 @@ All RBAC endpoints execute exclusively within the tenant resolved by `tenantReso
   "password": "StrongPassword123!"
 }
 ```
-**Response (`201`):** returns created `{ user, invitation }` without `passwordHash` or `tokenHash`.
+**Response (`201`):**
+```json
+{
+  "success": true,
+  "message": "Invitation accepted successfully",
+  "data": {
+    "user": {
+      "id": "...",
+      "name": "New Member",
+      "email": "newmember@acme.com",
+      "roleId": "675b...",
+      "role": "viewer",
+      "status": "active"
+    },
+    "invitation": {
+      "id": "...",
+      "email": "newmember@acme.com",
+      "roleId": "675b...",
+      "status": "accepted",
+      "acceptedAt": "2026-12-24T..."
+    }
+  }
+}
+```
+*(Never exposes `passwordHash` or `tokenHash`.)*
 
 ### Assign User Role (`PATCH /api/users/:id/role`)
 **Request:**
@@ -139,10 +229,10 @@ All RBAC endpoints execute exclusively within the tenant resolved by `tenantReso
 - Rejects creating/updating roles, inviting users, or assigning roles whose permissions exceed the actor's own active permission set (`403 INSUFFICIENT_PERMISSION_AUTHORITY`).
 - Blocks modifying or deleting system roles (`admin`, `manager`, `viewer`) (`403 SYSTEM_ROLE_PROTECTED`) and prevents deleting roles assigned to users or pending invitations (`409 ROLE_IN_USE`).
 
-### Invitation Token Lifecycle & Email Status
-- `POST /api/invitations` generates `crypto.randomBytes(32).toString("hex")`, hashes via SHA-256 (`hashInvitationToken`), stores **only** `tokenHash` (`select: false`), and never exposes raw tokens or `tokenHash` in `POST` or `GET` responses.
-- **Email Delivery Status:** No outbound SMTP/email provider is implemented in the backend (`emailDelivery.sent: false`, `status: "NOT_IMPLEMENTED"`).
-- `POST /api/invitations/accept` validates email match (`403 INVITATION_EMAIL_MISMATCH`), verifies expiry & pending state, uses an optional Mongoose transaction + atomic conditional `Invitation.findOneAndUpdate({ _id, tokenHash, status: "pending", expiresAt: { $gt: now } })` so concurrent requests cannot reuse a token, and creates the user via existing `User` schema + `hashPassword` (`bcrypt` 12 rounds).
+### Invitation Token Lifecycle & Delivery Status
+- `POST /api/invitations` generates `crypto.randomBytes(32).toString("hex")`, hashes via SHA-256 (`hashInvitationToken`), and stores **only** `tokenHash` (`select: false`).
+- **Delivery Mechanism (Explicit Manual Sharing):** Outbound SMTP/email delivery is not implemented (`emailDelivery.sent: false`, `status: "NOT_IMPLEMENTED"`). Instead, `POST /api/invitations` returns a one-time `manualShare` object (`token`, `acceptPath`, and `invitationUrl` when a valid `Origin` header is present) to the authorized inviter once at creation time. Raw tokens and hashes are **never** stored in MongoDB, **never** returned by `GET /api/invitations`, `POST /api/invitations/accept`, or `DELETE /api/invitations/:id`, and **never** written to `AuditLog` entries.
+- `POST /api/invitations/accept` validates email match (`403 INVITATION_EMAIL_MISMATCH`), verifies expiry, status, and active role, executes inside `runWithTenantTransaction()` with atomic conditional `Invitation.findOneAndUpdate({ _id, tokenHash, status: "pending", expiresAt: { $gt: now } })` so concurrent requests cannot reuse a token, and creates the user via existing `User` schema + `hashPassword` (`bcrypt`).
 
 ### User Role Assignment & Last Admin Protection
 - Blocks self-role changes/self-invitations (`403 SELF_ROLE_CHANGE_FORBIDDEN`).
@@ -175,7 +265,10 @@ npm run test:roles
 npm run test:invitations
 npm run test:user-roles
 npm run test:features
+npm run test:security-fixes
+npm run test:phase8
+npm run test:rbac
 npm test
 ```
 
-All four Phase 6 suites run deterministic Express HTTP integration tests using mocked Mongoose tenant connections (`tenantos_acme`, `tenantos_globex`); live MongoDB Atlas CRUD/transaction tests require an active Atlas cluster.
+All API integration suites run deterministic Express HTTP integration tests using mocked Mongoose tenant connections (`tenantos_acme`, `tenantos_globex`); live MongoDB Atlas CRUD/transaction tests require network access to an Atlas replica set.

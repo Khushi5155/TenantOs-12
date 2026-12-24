@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, Users, UserPlus, X, Save, RefreshCw, Ban } from 'lucide-react';
+import { Search, Users, UserPlus, X, Save, RefreshCw, Ban, Copy, Check } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import {
   assignUserRole,
@@ -37,6 +37,8 @@ export default function MembersPage() {
   const [pageError, setPageError] = useState('');
   const [modalError, setModalError] = useState('');
   const [notice, setNotice] = useState('');
+  const [createdShare, setCreatedShare] = useState(null);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   const canInvite = can('users.invite');
   const canAssignRole = can('roles.assign');
@@ -191,9 +193,29 @@ export default function MembersPage() {
       });
 
       const emailDelivery = response?.data?.emailDelivery;
+      const manualShare = response?.data?.manualShare;
+      const shareUrl =
+        manualShare?.invitationUrl ||
+        (manualShare?.acceptPath && typeof window !== 'undefined'
+          ? `${window.location.origin}${manualShare.acceptPath}`
+          : '');
+
+      setCopiedLink(false);
+      setCreatedShare(
+        shareUrl
+          ? {
+              email: cleanEmail,
+              url: shareUrl,
+              notice:
+                manualShare?.singleUseNotice ||
+                'Email delivery is not configured. Copy and share this one-time invitation link with the invitee.',
+            }
+          : null
+      );
+
       const deliveryMessage =
         emailDelivery && emailDelivery.sent === false
-          ? 'Invitation saved in tenant database (email delivery is not configured).'
+          ? `Invitation created for ${cleanEmail} (email delivery is not configured — share the one-time link below).`
           : `Invitation created for ${cleanEmail}.`;
 
       setNotice(deliveryMessage);
@@ -210,6 +232,16 @@ export default function MembersPage() {
       setModalError(parsed.message);
     } finally {
       setInviting(false);
+    }
+  }
+
+  async function handleCopyShareLink() {
+    if (!createdShare?.url) return;
+    try {
+      await navigator.clipboard.writeText(createdShare.url);
+      setCopiedLink(true);
+    } catch {
+      setPageError('Unable to copy automatically. Copy the invitation link from the field.');
     }
   }
 
@@ -256,6 +288,42 @@ export default function MembersPage() {
       )}
       {pageError && <div className="tb-alert-error" role="alert">{pageError}</div>}
       {notice && <div className="tb-alert-success" role="status">{notice}</div>}
+      {createdShare && (
+        <div className="tb-invite-share" role="region" aria-label="One-time invitation link">
+          <div className="tb-invite-share-head">
+            <div>
+              <strong>Share invitation link for {createdShare.email}</strong>
+              <p>{createdShare.notice}</p>
+            </div>
+            <button
+              type="button"
+              className="tb-role-cancel"
+              onClick={() => {
+                setCreatedShare(null);
+                setCopiedLink(false);
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+          <div className="tb-invite-share-row">
+            <input
+              type="text"
+              readOnly
+              value={createdShare.url}
+              aria-label="One-time invitation URL"
+              onFocus={(event) => event.target.select()}
+            />
+            <button
+              type="button"
+              className="tb-create-role"
+              onClick={handleCopyShareLink}
+            >
+              {copiedLink ? <><Check size={15} /> Copied</> : <><Copy size={15} /> Copy link</>}
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="tb-management-toolbar">
         <form onSubmit={handleSearchSubmit} className="tb-inline-actions">
