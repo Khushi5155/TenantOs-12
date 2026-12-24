@@ -37,7 +37,13 @@ export async function getCurrentUser(options = {}) {
     headers["X-Tenant-Host"] = options.hostname;
   }
 
-  const response = await api.get("/auth/me", { headers });
+  const config = { headers };
+
+  if (options?.signal) {
+    config.signal = options.signal;
+  }
+
+  const response = await api.get("/auth/me", config);
   return response.data;
 }
 
