@@ -5,7 +5,7 @@ const authMiddleware = require("../middleware/authMiddleware");
 const { tenantDatabase } = require("../middleware/tenantDatabase");
 const { requirePermission } = require("../middleware/requirePermission");
 
-const { assignUserRole } = require("../controllers/user.controller");
+const { assignUserRole, deactivateUser } = require("../controllers/user.controller");
 
 const router = express.Router();
 
@@ -15,6 +15,13 @@ router.patch(
     "/:id/role",
     requirePermission("roles.assign"),
     assignUserRole
+);
+
+
+router.patch(
+    "/:id/deactivate",
+    requirePermission("users.update"),
+    deactivateUser
 );
 
 module.exports = router;
