@@ -93,20 +93,24 @@ Individual API error handling can be improved separately.
   not a permission-refresh failure.
 - The temporary test account and custom role were created
   in the Acme tenant database.
-- Cleanup must be completed and verified separately.
-- The application currently exposes no user deletion route.
-- No existing Admin, Manager or Viewer account was modified.
+- The custom role was deleted on 24 December 2026.
+- The temporary account was deactivated on 25 December 2026.
+- No existing Admin, Manager or Viewer system account was
+  deactivated or modified.
+
+A global Axios response interceptor was not found.
+Individual API error handling can be improved separately.
 
 ## 8. Final Status
 
 **Phase 8 live backend verification: PASS**
 
 All five requested verification areas were covered through
-code inspection, automated test evidence from the Week 3
-baseline, and live API checks.
+code inspection, automated test evidence and live API checks.
 
-Frontend global response-interceptor behavior and temporary
-test-data cleanup remain separate follow-up items.
+Frontend global response-interceptor behavior remains a
+separate follow-up item. Temporary test-data cleanup is
+documented as completed in Sections 9 and 10.
 
 ## 9. Cleanup Follow-up — 24 December 2026
 
@@ -119,9 +123,44 @@ Verification:
 - The temporary custom role was no longer present.
 - Admin, Manager and Viewer system roles remained intact.
 
-Remaining cleanup:
-- Temporary account `permission-refresh-test@acme.com`
-  remains active.
-- Account deactivation is pending because no user
-  deactivation endpoint currently exists.
-- No existing system account was deactivated or modified.
+At the time of this 24 December update, the temporary
+permission-refresh account was still active. Its subsequent
+deactivation is recorded in Section 10.
+
+## 10. Final Cleanup — 25 December 2026
+
+The temporary user `permission-refresh-test@acme.com` was
+successfully deactivated through the authenticated user
+deactivation endpoint.
+
+Verification:
+- Admin identity verified through GET /api/auth/me.
+- Admin role: admin.
+- Tenant ID: tenant_acme.
+- PATCH /api/users/:id/deactivate returned HTTP 200.
+- Response confirmed the temporary user's status as inactive.
+- No existing system account was deactivated.
+
+## 11. Final Regression Verification
+
+| Verification | Result |
+|---|---:|
+| Full backend test suite | 163/163 PASS |
+| RBAC suite (included in backend) | 126/126 PASS |
+| User controller suite | 25/25 PASS |
+| Frontend tests | 7/7 PASS |
+| ESLint | PASS |
+| Vite production build | PASS |
+| Admin deactivation API | PASS |
+| Viewer navigation verification | PASS |
+| Git diff whitespace check | PASS |
+
+Total unique automated tests: 170.
+
+The initial login attempt during the final browser session
+returned HTTP 503. The existing Admin session subsequently
+returned HTTP 200 from `/api/auth/me`, and the deactivation
+endpoint also returned HTTP 200. The transient login 503
+should be investigated separately if it recurs.
+
+**Final cleanup status: COMPLETE.**

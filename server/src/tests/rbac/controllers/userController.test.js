@@ -9,6 +9,7 @@ const tenantModels = require("../../../utils/tenantModels");
 const ACTOR_ID = new mongoose.Types.ObjectId();
 const USER_ID = new mongoose.Types.ObjectId();
 const ROLE_ID = new mongoose.Types.ObjectId();
+const ADMIN_ROLE_ID = new mongoose.Types.ObjectId();
 
 const state = {};
 
@@ -74,24 +75,32 @@ tenantModels.getUserModel = () => ({
     findById(id) {
         state.findUserId = id;
         return query(state.user);
+    },
+    countDocuments(filter) {
+        state.adminCountFilter = filter;
+        return query(state.remainingAdmins);
     }
 });
 
 tenantModels.getRoleModel = () => ({
+    findOne(filter) {
+        state.adminRoleFilter = filter;
+        return query(state.adminRole);
+    },
     findOneAndUpdate(filter, update, options) {
         state.lockFilter = filter;
         state.lockUpdate = update;
         state.lockOptions = options;
 
-        if (
-            !state.role ||
-            String(state.role._id) !== String(filter._id)
-        ) {
-            return Promise.resolve(null);
-        }
+        const matchedRole = [state.role, state.adminRole].find(
+            role => role && String(role._id) === String(filter._id)
+        );
 
-        state.role.activityVersion += update.$inc.activityVersion;
-        return Promise.resolve(state.role);
+        if (!matchedRole) return Promise.resolve(null);
+
+        matchedRole.activityVersion += update.$inc.activityVersion;
+        state.lockedRole = matchedRole;
+        return Promise.resolve(matchedRole);
     }
 });
 
@@ -127,6 +136,9 @@ function makeConnection() {
                     const roleSnapshot = state.role
                         ? { ...state.role }
                         : null;
+                    const adminRoleSnapshot = state.adminRole
+                        ? { ...state.adminRole }
+                        : null;
                     const auditSnapshot = state.auditRecords;
 
                     try {
@@ -135,6 +147,7 @@ function makeConnection() {
                     } catch (error) {
                         state.user = userSnapshot;
                         state.role = roleSnapshot;
+                        state.adminRole = adminRoleSnapshot;
                         state.auditRecords = auditSnapshot;
                         throw error;
                     }
@@ -163,6 +176,15 @@ function req(overrides = {}) {
 beforeEach(() => {
     state.user = makeUser();
     state.role = makeRole();
+    state.adminRole = makeRole({
+        _id: ADMIN_ROLE_ID,
+        slug: "admin",
+        name: "Admin"
+    });
+    state.remainingAdmins = 1;
+    state.adminRoleFilter = null;
+    state.adminCountFilter = null;
+    state.lockedRole = null;
     state.auditRecords = null;
     state.auditOptions = null;
     state.userSaveOptions = null;
@@ -387,3 +409,107 @@ test("ends the transaction session after transaction failure", async () => {
     assert.equal(state.sessionEnded, 1);
 });
 
+
+
+test("deactivates an active user and creates an audit record", async () => {
+    const res = makeResponse();
+
+    await controller.deactivateUser(req(), res);
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.success, true);
+    assert.equal(state.user.status, "inactive");
+    assert.equal(state.auditRecords.length, 1);
+    assert.equal(state.auditRecords[0].action, "USER_DEACTIVATED");
+    assert.equal(state.auditRecords[0].targetType, "User");
+    assert.equal(state.auditRecords[0].targetId, USER_ID.toString());
+    assert.equal(state.userSaveOptions.session, state.auditOptions.session);
+});
+
+test("rejects malformed user ID during deactivation", async () => {
+    const res = makeResponse();
+
+    await controller.deactivateUser(req({
+        params: { id: "invalid" }
+    }), res);
+
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.body.code, "INVALID_USER_ID");
+});
+
+test("prevents self-deactivation", async () => {
+    const res = makeResponse();
+
+    await controller.deactivateUser(req({
+        params: { id: ACTOR_ID.toString() }
+    }), res);
+
+    assert.equal(res.statusCode, 409);
+    assert.equal(res.body.code, "SELF_DEACTIVATION_NOT_ALLOWED");
+    assert.equal(state.transactionStarted, 0);
+});
+
+test("returns 404 when deactivation target does not exist", async () => {
+    state.user = null;
+    const res = makeResponse();
+
+    await controller.deactivateUser(req(), res);
+
+    assert.equal(res.statusCode, 404);
+    assert.equal(res.body.code, "USER_NOT_FOUND");
+});
+
+test("rejects deactivation of an already inactive user", async () => {
+    state.user = makeUser({ status: "inactive" });
+    const res = makeResponse();
+
+    await controller.deactivateUser(req(), res);
+
+    assert.equal(res.statusCode, 409);
+    assert.equal(res.body.code, "USER_INACTIVE");
+});
+
+test("prevents deactivation of the last active Admin", async () => {
+    state.user = makeUser({
+        role: "admin",
+        roleId: ADMIN_ROLE_ID
+    });
+    state.remainingAdmins = 0;
+    const res = makeResponse();
+
+    await controller.deactivateUser(req(), res);
+
+    assert.equal(res.statusCode, 409);
+    assert.equal(res.body.code, "LAST_ACTIVE_ADMIN");
+    assert.equal(state.user.status, "active");
+    assert.equal(state.auditRecords, null);
+    assert.equal(String(state.lockFilter._id), ADMIN_ROLE_ID.toString());
+});
+
+test("allows Admin deactivation when another active Admin remains", async () => {
+    state.user = makeUser({
+        role: "admin",
+        roleId: ADMIN_ROLE_ID
+    });
+    state.remainingAdmins = 1;
+    const res = makeResponse();
+
+    await controller.deactivateUser(req(), res);
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(state.user.status, "inactive");
+    assert.equal(state.auditRecords[0].action, "USER_DEACTIVATED");
+    assert.equal(state.adminCountFilter.status, "active");
+});
+
+test("rolls back user deactivation when audit creation fails", async () => {
+    state.auditFailure = true;
+    const res = makeResponse();
+
+    await controller.deactivateUser(req(), res);
+
+    assert.equal(res.statusCode, 500);
+    assert.equal(res.body.code, "USER_DEACTIVATION_FAILED");
+    assert.equal(state.user.status, "active");
+    assert.equal(state.transactionCommitted, 0);
+});
