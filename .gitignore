@@ -1,0 +1,12 @@
+node_modules/
+
+# Local environment and secret files (retain .env.example templates)
+.env
+.env.*
+!.env.example
+
+*.pem
+*.key
+
+npm-debug.log*
+.DS_Store

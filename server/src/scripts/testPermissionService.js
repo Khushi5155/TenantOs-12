@@ -682,7 +682,7 @@ describe("Week 3 Phase 4: Dynamic Permission Engine & Middleware (Mocked Offline
             User.findById = () => ({
                 select: () => ({
                     lean: async () => {
-                        const err = new Error("mongodb+srv://admin:supersecret@cluster/internal timed out");
+                        const err = new Error("Simulated timeout with internal secret=supersecret");
                         err.name = "MongoNetworkTimeoutError";
                         throw err;
                     }

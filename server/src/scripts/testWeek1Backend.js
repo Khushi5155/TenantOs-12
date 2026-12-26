@@ -346,7 +346,7 @@ describe("Week 1 Backend Verification Suite", () => {
             Tenant.findOne = () => ({
                 select: () => ({
                     lean: async () => {
-                        throw new Error("mongodb+srv://secretuser:secretpass@cluster/internal");
+                        throw new Error("Simulated database failure secret=secretuser password=secretpass");
                     }
                 })
             });

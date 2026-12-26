@@ -485,7 +485,7 @@ describe("Week 3 Phase 5: Express RBAC Middleware (requirePermission) (Mocked DB
             FeatureFlag.findOne = () => ({
                 select: () => ({
                     lean: async () => {
-                        const err = new Error("mongodb+srv://user:secretpass@cluster/db network failure");
+                        const err = new Error("Simulated network failure with pass=secretpass");
                         err.name = "MongoNetworkError";
                         throw err;
                     }

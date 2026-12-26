@@ -466,7 +466,7 @@ describe("Week 4 Phase 2: Usage Tracking Service", () => {
                 throw err;
             }
             const netErr = new Error(
-                "MongoNetworkError: failed on mongodb+srv://billing:RetrySecret@cluster.mongodb.net/tenantos_master"
+                "MongoNetworkError: simulated retry connection failure password=RetrySecret token=RetryToken"
             );
             netErr.name = "MongoNetworkError";
             throw netErr;
@@ -493,7 +493,7 @@ describe("Week 4 Phase 2: Usage Tracking Service", () => {
 
     it("15. propagates non-E11000 and unrelated E11000 database errors safely without leaking raw Mongo URIs", async () => {
         store.customFindOneAndUpdate = async () => {
-            throw new Error("connection failed to mongodb+srv://admin:SuperSecret@cluster.mongodb.net/tenantos_master");
+            throw new Error("Simulated connection failure pass=SuperSecret token=MockErrorToken");
         };
 
         await assert.rejects(

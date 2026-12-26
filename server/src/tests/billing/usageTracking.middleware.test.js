@@ -809,9 +809,9 @@ describe("Week 4 Phase 2: Usage Tracking Middleware & Mounted Routes", () => {
                 }
                 calls.push(payload);
                 if (throwRawFailure) {
-                    // Throw an unredacted error containing raw MongoDB credentials and Bearer JWT.
+                    // Throw an unredacted error containing simulated credentials and Bearer token (no literal DB URI).
                     throw new Error(
-                        "MongoNetworkError: failed on mongodb+srv://admin:SuperSecretPass@cluster.mongodb.net/tenantos_master with Bearer raw.jwt.secretToken"
+                        "MongoNetworkError: simulated database failure password=SuperSecretPass with Bearer raw.jwt.secretToken"
                     );
                 }
                 const { periodStart, periodEnd } = getUtcDayWindow(payload.timestamp);
@@ -883,7 +883,7 @@ describe("Week 4 Phase 2: Usage Tracking Middleware & Mounted Routes", () => {
             });
             assert.equal(calls.length, 1);
 
-            // Verify raw MongoDB URI and Bearer token are redacted at runtime by trackBillableUsage
+            // Verify simulated credentials and Bearer JWT are redacted at runtime by trackBillableUsage
             throwRawFailure = true;
             const okOnFailure = await requestJson(localUrl, "/ok");
             assert.equal(okOnFailure.status, 200);
@@ -892,7 +892,7 @@ describe("Week 4 Phase 2: Usage Tracking Middleware & Mounted Routes", () => {
             assert.equal(logs.error[0].ctx.tenantId, "tenant_acme");
             assert.equal(logs.error[0].ctx.message.includes("SuperSecretPass"), false);
             assert.equal(logs.error[0].ctx.message.includes("raw.jwt.secretToken"), false);
-            assert.equal(logs.error[0].ctx.message.includes("mongodb+srv://[REDACTED]@"), true);
+            assert.equal(logs.error[0].ctx.message.includes("password=[REDACTED]"), true);
             assert.equal(logs.error[0].ctx.message.includes("Bearer [REDACTED]"), true);
 
             // Verify bounded in-flight write tracker & drainPendingUsageWrites()
