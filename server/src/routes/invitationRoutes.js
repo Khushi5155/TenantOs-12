@@ -3,6 +3,7 @@ const { tenantResolver } = require("../middleware/tenantResolver");
 const authMiddleware = require("../middleware/authMiddleware");
 const { tenantDatabase } = require("../middleware/tenantDatabase");
 const { requirePermission } = require("../middleware/requirePermission");
+const { trackBillableUsage } = require("../middleware/trackBillableUsage");
 const { createLoginRateLimiter } = require("../middleware/rateLimiter");
 const invitationController = require("../controllers/invitationController");
 
@@ -15,6 +16,7 @@ router.get(
     authMiddleware,
     tenantDatabase,
     requirePermission("users.view"),
+    trackBillableUsage,
     invitationController.getInvitations
 );
 
@@ -24,6 +26,7 @@ router.post(
     authMiddleware,
     tenantDatabase,
     requirePermission("users.invite"),
+    trackBillableUsage,
     invitationController.createInvitation
 );
 
@@ -42,6 +45,7 @@ router.delete(
     authMiddleware,
     tenantDatabase,
     requirePermission("users.invite"),
+    trackBillableUsage,
     invitationController.revokeInvitation
 );
 

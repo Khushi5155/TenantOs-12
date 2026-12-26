@@ -3,6 +3,7 @@ const { tenantResolver } = require("../middleware/tenantResolver");
 const authMiddleware = require("../middleware/authMiddleware");
 const { tenantDatabase } = require("../middleware/tenantDatabase");
 const { requirePermission } = require("../middleware/requirePermission");
+const { trackBillableUsage } = require("../middleware/trackBillableUsage");
 const userRoleController = require("../controllers/userRoleController");
 
 const router = express.Router();
@@ -13,6 +14,7 @@ router.get(
     authMiddleware,
     tenantDatabase,
     requirePermission("users.view"),
+    trackBillableUsage,
     userRoleController.getUsers
 );
 
@@ -22,6 +24,7 @@ router.get(
     authMiddleware,
     tenantDatabase,
     requirePermission("users.view"),
+    trackBillableUsage,
     userRoleController.getUserRole
 );
 
@@ -31,6 +34,7 @@ router.patch(
     authMiddleware,
     tenantDatabase,
     requirePermission("roles.assign"),
+    trackBillableUsage,
     userRoleController.assignUserRole
 );
 
