@@ -4,6 +4,9 @@ const mongoose = require("mongoose");
 const {
     closeAllTenantConnections
 } = require("../config/tenantConnectionManager");
+const {
+    drainPendingUsageWrites
+} = require("../middleware/trackBillableUsage");
 
 const installGracefulShutdown = (server) => {
     let shuttingDown = false;
@@ -39,6 +42,11 @@ const installGracefulShutdown = (server) => {
             });
 
             console.log("HTTP server drained");
+
+            const usageDrain = await drainPendingUsageWrites();
+            if (usageDrain.timedOut) {
+                console.warn("Usage tracking drain timed out with pending writes:", usageDrain.remaining);
+            }
 
             await closeAllTenantConnections();
 
