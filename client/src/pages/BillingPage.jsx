@@ -136,6 +136,10 @@ export default function BillingPage() {
     setNeedsPortal(false);
 
     try {
+      if (!canView) {
+        setLoading(false);
+        return;
+      }
       const featureResponse = await getFeatures();
       const features = featureResponse?.data?.features || [];
 
@@ -149,10 +153,6 @@ export default function BillingPage() {
         return;
       }
 
-      if (!canView) {
-        setLoading(false);
-        return;
-      }
 
       const results = await Promise.all([
         getBillingSubscription(),

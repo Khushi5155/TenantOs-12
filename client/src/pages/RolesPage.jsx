@@ -132,6 +132,7 @@ export default function RolesPage() {
   );
 
   function openCreate() {
+    if (!canCreate || !customRolesEnabled || catalogue.length === 0) return;
     setEditingId(null);
     setForm({
       name: '',
@@ -175,6 +176,9 @@ export default function RolesPage() {
   async function saveRole(event) {
     event.preventDefault();
     if (saving) return;
+
+    const hasPermission = editingId ? canUpdate : canCreate;
+    if (!hasPermission || !customRolesEnabled) return;
 
     const name = form.name.trim();
     if (name.length < 2) {

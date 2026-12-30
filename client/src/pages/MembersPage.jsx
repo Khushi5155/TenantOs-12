@@ -169,7 +169,7 @@ export default function MembersPage() {
 
   async function handleInviteSubmit(event) {
     event.preventDefault();
-    if (inviting) return;
+    if (inviting || !canInvite || !invitationsEnabled) return;
 
     const cleanEmail = inviteEmail.trim().toLowerCase();
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
