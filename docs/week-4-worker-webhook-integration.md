@@ -87,4 +87,4 @@ On `SIGINT`/`SIGTERM`, [gracefulShutdown.js](file:///c:/Users/kkaay/OneDrive/Des
 - `cd server; npm run test:usage`
 - `cd server; npm test`
 - Live MongoDB transaction tests (only when `RUN_LIVE_BILLING_TESTS=1` and a transaction-capable `tenantos_master` DB is configured):
-  `cd server; $env:RUN_LIVE_BILLING_TESTS="1"; node --test src/tests/billing/database/usageSyncStore.live.test.js src/tests/billing/database/webhookStore.live.test.js src/tests/billing/database/usageReconciliation.live.test.js`
+  `cd server; $env:RUN_LIVE_BILLING_TESTS="1"; npm run test:billing-live`
