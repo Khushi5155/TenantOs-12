@@ -9,6 +9,9 @@ const connectMasterDatabase =
 const { getBillingModels } =
     require("../../utils/billingModels");
 
+const usageSyncStore =
+    require("../../services/usageSyncStore.service");
+
 const {
     createUsageSyncWorker
 } = require("../../services/usageSyncWorker.service");
@@ -21,6 +24,12 @@ test("Live usage worker integration with MongoDB and mocked Stripe", {
 
     const suffix = randomUUID().replace(/-/g, "");
     const tenantId = `sync_worker_test_${suffix}`;
+    const submittedEvents = [];
+
+    let usage;
+
+    try {
+        connection = await connectMasterDatabase();
 
     let usage;
 
@@ -66,11 +75,42 @@ test("Live usage worker integration with MongoDB and mocked Stripe", {
             quantity: 37,
             periodStart,
             periodEnd,
+            syncStatus: "pending",
+            finalizedAt: null
             syncStatus: "pending"
         });
 
         console.log("PASS 1: Isolated billing and usage fixtures created");
 
+        // Keep the real store methods for claiming and finalization.
+        // Only the eligible query and lease recovery are tenant-scoped.
+        const isolatedUsageStore = {
+            ...usageSyncStore,
+
+            getEligibleUsageRecords: async (
+                dbConnection,
+                options = {}
+            ) => {
+                const now = options.now || new Date();
+
+                return TenantUsage.find({
+                    tenantId,
+                    periodEnd: { $lte: now },
+                    $or: [
+                        {
+                            syncStatus: "pending",
+                            finalizedAt: null
+                        },
+                        {
+                            syncStatus: "failed",
+                            failureType: "retryable",
+                            nextRetryAt: {
+                                $ne: null,
+                                $lte: now
+                            },
+                            attemptCount: { $lt: 5 }
+                        }
+                    ]
         const worker = createUsageSyncWorker({
             connection,
             workerId: `integration-worker-${suffix}`,
@@ -91,6 +131,37 @@ test("Live usage worker integration with MongoDB and mocked Stripe", {
                     .lean();
             },
 
+            recoverExpiredClaims: async (
+                dbConnection,
+                options = {}
+            ) => usageSyncStore.recoverExpiredClaims(
+                dbConnection,
+                {
+                    ...options,
+                    usageRecordId: usage._id
+                }
+            )
+        };
+
+        const worker = createUsageSyncWorker({
+            masterConnection: connection,
+            workerId: `integration-worker-${suffix}`,
+            batchSize: 10,
+            intervalMs: 60000,
+            recoverWebhooks: false,
+            usageSyncStore: isolatedUsageStore,
+
+            stripeService: {
+                getStripeMeterEventName: () => "test_api_requests",
+
+                submitUsageMeterEvent: async payload => {
+                    submittedEvents.push({ ...payload });
+
+                    return {
+                        submitted: true,
+                        identifier: payload.identifier
+                    };
+                }
             // Recover only claims belonging to this test fixture.
             recoverExpired: async (dbConnection, options = {}) => {
                 const { recoverExpiredClaims } =
@@ -122,6 +193,13 @@ test("Live usage worker integration with MongoDB and mocked Stripe", {
             }
         });
 
+        const result = await worker.runNow();
+
+        assert.equal(result.eligibleCount, 1);
+        assert.equal(result.claimedCount, 1);
+        assert.equal(result.syncedCount, 1);
+        assert.equal(result.permanentFailedCount, 0);
+        assert.equal(result.uncertainCount, 0);
         const result = await worker.runOnce();
 
         assert.equal(result.eligible, 1);
@@ -190,6 +268,10 @@ test("Live usage worker integration with MongoDB and mocked Stripe", {
 
         console.log("PASS 5: Successful synchronization log persisted");
 
+        const secondCycle = await worker.runNow();
+
+        assert.equal(secondCycle.eligibleCount, 0);
+        assert.equal(secondCycle.syncedCount, 0);
         const secondCycle = await worker.runOnce();
 
         assert.equal(secondCycle.eligible, 0);
@@ -198,6 +280,13 @@ test("Live usage worker integration with MongoDB and mocked Stripe", {
 
         console.log("PASS 6: Second cycle did not submit duplicate event");
 
+        console.log("\nAll live worker integration checks passed.");
+    } finally {
+        try {
+            if (connection && models) {
+                await models.UsageSyncLog.deleteMany({ tenantId });
+                await models.TenantUsage.deleteMany({ tenantId });
+                await models.TenantBilling.deleteMany({ tenantId });
         console.log(
             "\nAll live worker integration checks passed."
         );
@@ -219,6 +308,9 @@ test("Live usage worker integration with MongoDB and mocked Stripe", {
                 console.log("Isolated worker fixtures cleaned successfully");
             }
         } finally {
+            if (connection) {
+                await mongoose.disconnect();
+            }
             await mongoose.disconnect();
         }
     }
