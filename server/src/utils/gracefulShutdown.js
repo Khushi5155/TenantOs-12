@@ -43,6 +43,8 @@ const createGracefulShutdownHandler = (server, options = {}) => {
             timeout.unref();
         }
 
+        let masterDisconnected = false;
+
         try {
             // Stop accepting new HTTP requests and immediately halt/drain the
             // usage sync scheduler before draining DB writes or disconnecting pools.
@@ -85,6 +87,7 @@ const createGracefulShutdownHandler = (server, options = {}) => {
 
             logger.log("Tenant database connections closed");
 
+            masterDisconnected = true;
             await disconnectMaster();
 
             logger.log("Master database connection closed");
@@ -95,6 +98,14 @@ const createGracefulShutdownHandler = (server, options = {}) => {
 
             exit(0);
         } catch (error) {
+            if (!masterDisconnected) {
+                try {
+                    await disconnectMaster();
+                } catch {
+                    // Original shutdown error takes precedence.
+                }
+            }
+
             clearTimeout(timeout);
 
             logger.error(

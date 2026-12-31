@@ -7,6 +7,10 @@ const helmet = require("helmet");
 
 const env = require("./config/env");
 const connectMasterDatabase = require("./config/database");
+const {
+    getStripeSecretKey,
+    getStripeMeterEventName
+} = require("./services/stripe.service");
 
 // Register the Tenant model
 require("./models/Tenant");
@@ -96,6 +100,11 @@ app.use(errorHandler);
 
 const startServer = async () => {
     try {
+        if (env.BILLING_USAGE_SYNC_ENABLED) {
+            getStripeSecretKey(env);
+            getStripeMeterEventName(env);
+        }
+
         await connectMasterDatabase();
 
         const server = app.listen(env.PORT, () => {
