@@ -273,7 +273,9 @@ export default function BillingPage() {
     {
       label: 'Subscription plan',
       value: subscription?.planName || 'No active plan',
-      description: subscription?.planKey || 'No subscription',
+      description: subscription?.hasSubscription
+        ? (subscription?.planKey || 'Current plan')
+        : 'No subscription',
       icon: CreditCard,
     },
     {
