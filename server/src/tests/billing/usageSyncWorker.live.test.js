@@ -19,6 +19,10 @@ const {
 test("Live usage worker integration with MongoDB and mocked Stripe", {
     skip: process.env.RUN_LIVE_BILLING_TESTS !== "1"
 }, async () => {
+    if (process.env.NODE_ENV === "production") {
+        throw new Error("Live billing tests must never run in production");
+    }
+
     let connection;
     let models;
     let usage;
@@ -73,6 +77,8 @@ test("Live usage worker integration with MongoDB and mocked Stripe", {
 
         // Preserve real claim/finalization methods while restricting
         // eligible reads and expired-claim recovery to this fixture.
+        // Keep real store methods for claiming and finalization while isolating
+        // batch selection and lease recovery strictly to this test fixture.
         const isolatedUsageStore = {
             ...usageSyncStore,
 
@@ -80,7 +86,8 @@ test("Live usage worker integration with MongoDB and mocked Stripe", {
                 dbConnection,
                 options = {}
             ) => {
-                const now = options.now || new Date();
+                const now = options.now instanceof Date ? options.now : new Date();
+                const limit = options.limit || 10;
 
                 return TenantUsage.find({
                     tenantId,
@@ -104,7 +111,7 @@ test("Live usage worker integration with MongoDB and mocked Stripe", {
                     ]
                 })
                     .sort({ periodEnd: 1, _id: 1 })
-                    .limit(options.limit || 10)
+                    .limit(limit)
                     .lean();
             },
 
@@ -128,6 +135,10 @@ test("Live usage worker integration with MongoDB and mocked Stripe", {
             intervalMs: 60000,
             recoverWebhooks: false,
             usageSyncStore: isolatedUsageStore,
+            env: {
+                STRIPE_METER_EVENT_NAME: "test_api_requests",
+                BILLING_USAGE_SYNC_ENABLED: false
+            },
 
             stripeService: {
                 getStripeMeterEventName: () => "test_api_requests",
@@ -170,19 +181,20 @@ test("Live usage worker integration with MongoDB and mocked Stripe", {
             submitted.customerId,
             `cus_test_${suffix}`
         );
-
         assert.equal(submitted.quantity, 37);
 
         assert.equal(
             submitted.identifier,
             `usage_${usage._id.toString()}_v1`
         );
-
         assert.ok(
             submitted.timestamp instanceof Date,
             "Worker must preserve the Date timestamp from the persistence claim"
         );
-
+        assert.equal(
+            submitted.timestamp.getTime(),
+            periodEnd.getTime() - 1000
+        );
         assert.ok(
             Number.isSafeInteger(
                 Math.floor(submitted.timestamp.getTime() / 1000)
@@ -241,7 +253,7 @@ test("Live usage worker integration with MongoDB and mocked Stripe", {
                 console.log("Isolated worker fixtures cleaned successfully");
             }
         } finally {
-            if (connection) {
+            if (connection || mongoose.connection.readyState !== 0) {
                 await mongoose.disconnect();
             }
         }

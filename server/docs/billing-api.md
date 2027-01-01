@@ -214,10 +214,10 @@ for (const record of candidates) {
 - **Usage tracking middleware & recording tests:** `cd server; npm run test:usage`
 - **Billing Mongoose schema validation tests (`TenantUsage`, `TenantBilling`, `UsageSyncLog`):**
   `cd server; node --test src/tests/billing/database/billingSchemas.test.js src/tests/billing/database/tenantUsage.test.js`
-- **Live transactional usage synchronization lifecycle test (`usageSyncStore.live.test.js`):**
-  - Requires `RUN_LIVE_BILLING_TESTS=1` and a configured replica-set MongoDB connection (`MASTER_DATABASE_URI` targeting `tenantos_master`). Automatically skipped unless `RUN_LIVE_BILLING_TESTS === "1"`.
-  - Bash: `cd server && RUN_LIVE_BILLING_TESTS=1 node --test src/tests/billing/database/usageSyncStore.live.test.js`
-  - PowerShell: `cd server; $env:RUN_LIVE_BILLING_TESTS="1"; node --test src/tests/billing/database/usageSyncStore.live.test.js`
+- **Live transactional usage synchronization lifecycle test (`test:billing-live`):**
+  - Covers `usageSyncWorker.live.test.js`, `usageSyncStore.live.test.js`, `webhookStore.live.test.js`, and `usageReconciliation.live.test.js` (requires `RUN_LIVE_BILLING_TESTS=1` and a replica-set `MASTER_DATABASE_URI` targeting `tenantos_master`; automatically skipped unless `RUN_LIVE_BILLING_TESTS === "1"`).
+  - Bash: `cd server && RUN_LIVE_BILLING_TESTS=1 npm run test:billing-live`
+  - PowerShell: `cd server; $env:RUN_LIVE_BILLING_TESTS="1"; npm run test:billing-live`
 - **Complete backend regression suite:** `cd server; npm test`
 
 > **Verification Boundary:** Unit, service, schema, and route tests (`test:stripe`, `test:billing`, `test:usage`, schema validation tests, and `npm test`) run against mocked Stripe SDK / `fetch` responses or offline Mongoose model validation without connecting to live Stripe APIs or MongoDB Atlas. `usageSyncStore.live.test.js` exercises real MongoDB transactions against `tenantos_master` only when `RUN_LIVE_BILLING_TESTS=1` is set and does not submit live Stripe meter events.
