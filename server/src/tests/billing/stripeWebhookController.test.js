@@ -7,7 +7,10 @@ const mongoose = require("mongoose");
 
 const { app } = require("../../server");
 const stripeWebhookRoutes = require("../../routes/stripeWebhookRoutes");
-const { createStripeWebhookHandler } = require("../../controllers/stripeWebhookController");
+const {
+    createStripeWebhookHandler,
+    normalizeSubscriptionBillingFields
+} = require("../../controllers/stripeWebhookController");
 
 function createMockMasterConnection(name = "tenantos_master", readyState = 1) {
     const conn = mongoose.createConnection();
@@ -78,6 +81,26 @@ function buildAuthoritativeSubscription(overrides = {}) {
         }
     };
 }
+
+
+describe("Stripe subscription billing period extraction", () => {
+    it("uses subscription item period bounds when top-level period fields are absent", () => {
+        const subscription = buildAuthoritativeSubscription();
+
+        delete subscription.current_period_start;
+        delete subscription.current_period_end;
+
+        subscription.items.data[0].current_period_start = 1796083200;
+        subscription.items.data[0].current_period_end = 1798761600;
+
+        const fields = normalizeSubscriptionBillingFields(subscription);
+
+        assert.equal(fields.billingPeriodStart.toISOString(), "2026-12-01T00:00:00.000Z");
+        assert.equal(fields.billingPeriodEnd.toISOString(), "2027-01-01T00:00:00.000Z");
+        assert.equal(fields.billingInterval, "month");
+        assert.equal(fields.billingIntervalCount, 1);
+    });
+});
 
 describe("Week 4 — Stripe Webhook Controller & Routes", () => {
     it("1. mounts POST /api/webhooks/stripe with raw body preservation and rejects invalid signature without touching DB", async () => {

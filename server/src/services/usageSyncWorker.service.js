@@ -121,13 +121,17 @@ const buildDefaultWorkerId = () =>
 const runLeaseRecovery = async ({
     connection,
     batchSize,
+    usageRecordId,
     recoverWebhooks,
     store,
     webhooks,
     logger,
     stats
 }) => {
-    const usageRecovery = await store.recoverExpiredClaims(connection, { limit: batchSize });
+    const usageRecovery = await store.recoverExpiredClaims(connection, {
+        limit: batchSize,
+        ...(usageRecordId ? { usageRecordId } : {})
+    });
     stats.recoveredUsageClaims = Number(usageRecovery?.recovered || 0);
 
     if (!recoverWebhooks || typeof webhooks?.recoverExpiredWebhookClaims !== "function") {
@@ -426,6 +430,15 @@ function createUsageSyncWorker(options = {}) {
         assertMasterDatabaseConnection(connection);
 
         const now = runOptions.now instanceof Date ? runOptions.now : new Date();
+        const usageRecordId = runOptions.usageRecordId;
+
+        if (
+            usageRecordId !== undefined &&
+            !mongoose.Types.ObjectId.isValid(usageRecordId)
+        ) {
+            throw createWorkerError("INVALID_USAGE_ID", "Invalid usage record ID");
+        }
+
         const stats = {
             skipped: false,
             workerId,
@@ -447,7 +460,8 @@ function createUsageSyncWorker(options = {}) {
         await runLeaseRecovery({
             connection,
             batchSize,
-            recoverWebhooks,
+            usageRecordId,
+            recoverWebhooks: usageRecordId ? false : recoverWebhooks,
             store,
             webhooks,
             logger,
@@ -457,7 +471,8 @@ function createUsageSyncWorker(options = {}) {
         const meterEventName = stripe.getStripeMeterEventName(envSource);
         const eligibleRecords = await store.getEligibleUsageRecords(connection, {
             limit: batchSize,
-            now
+            now,
+            ...(usageRecordId ? { usageRecordId } : {})
         });
 
         stats.eligibleCount = Array.isArray(eligibleRecords) ? eligibleRecords.length : 0;

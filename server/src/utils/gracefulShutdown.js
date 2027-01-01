@@ -87,8 +87,8 @@ const createGracefulShutdownHandler = (server, options = {}) => {
 
             logger.log("Tenant database connections closed");
 
-            masterDisconnected = true;
             await disconnectMaster();
+            masterDisconnected = true;
 
             logger.log("Master database connection closed");
 

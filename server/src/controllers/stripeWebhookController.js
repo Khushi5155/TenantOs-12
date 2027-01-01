@@ -362,6 +362,18 @@ async function synchronizeWebhookEvent({
                 stripeError?.retryable === true ||
                 stripeError?.syncErrorCode === "INVALID_CONFIGURATION";
 
+            logger?.error?.("Stripe webhook subscription retrieval failed", {
+                eventId: event.id,
+                eventType: event.type,
+                errorCode: stripeError?.code || "UNKNOWN",
+                statusCode: stripeError?.statusCode || null,
+                syncErrorCode: stripeError?.syncErrorCode || null,
+                retryable: isConfigOrTransient,
+                error: redactSensitiveText(
+                    stripeError?.message || "Unknown Stripe retrieval error"
+                )
+            });
+
             await safeMarkFailed({
                 store,
                 connection,
@@ -478,6 +490,15 @@ async function synchronizeWebhookEvent({
                     message: "Webhook billing state update conflicted with existing subscription mapping"
                 };
             }
+
+            logger?.error?.("Stripe webhook billing persistence failed", {
+                eventId: event.id,
+                eventType: event.type,
+                errorCode: persistError?.code || "UNKNOWN",
+                error: redactSensitiveText(
+                    persistError?.message || "Unknown billing persistence error"
+                )
+            });
 
             await safeMarkFailed({
                 store,

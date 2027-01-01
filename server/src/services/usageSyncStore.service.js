@@ -79,7 +79,7 @@ function eligibleFilter(now) {
 
 async function getEligibleUsageRecords(
     connection,
-    { limit = 100, now = new Date() } = {}
+    { limit = 100, now = new Date(), usageRecordId } = {}
 ) {
     validateDate(now);
 
@@ -94,9 +94,13 @@ async function getEligibleUsageRecords(
     const { TenantUsage } =
         getBillingModels(connection);
 
-    return TenantUsage.find(
-        eligibleFilter(now)
-    )
+    const filter = eligibleFilter(now);
+    if (usageRecordId !== undefined) {
+        generateIdempotencyKey(usageRecordId);
+        filter._id = new mongoose.Types.ObjectId(String(usageRecordId));
+    }
+
+    return TenantUsage.find(filter)
         .sort({ periodEnd: 1, _id: 1 })
         .limit(limit)
         .lean();
