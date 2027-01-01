@@ -136,6 +136,10 @@ export default function BillingPage() {
     setNeedsPortal(false);
 
     try {
+      if (!canView) {
+        setLoading(false);
+        return;
+      }
       const featureResponse = await getFeatures();
       const features = featureResponse?.data?.features || [];
 
@@ -149,10 +153,6 @@ export default function BillingPage() {
         return;
       }
 
-      if (!canView) {
-        setLoading(false);
-        return;
-      }
 
       const results = await Promise.all([
         getBillingSubscription(),
@@ -273,7 +273,9 @@ export default function BillingPage() {
     {
       label: 'Subscription plan',
       value: subscription?.planName || 'No active plan',
-      description: subscription?.planKey || 'No subscription',
+      description: subscription?.hasSubscription
+        ? (subscription?.planKey || 'Current plan')
+        : 'No subscription',
       icon: CreditCard,
     },
     {
