@@ -375,6 +375,46 @@ describe("Week 4 — Usage Sync Worker Service", () => {
             (err) => err.code === "EVIDENCE_PAYLOAD_MISMATCH"
         );
 
+        const mismatchCases = [
+            {
+                name: "identifier",
+                evidence: { identifier: `${idempotencyKey}_wrong` }
+            },
+            {
+                name: "customerId",
+                evidence: { customerId: "cus_other_customer" }
+            },
+            {
+                name: "meterEventName",
+                evidence: { meterEventName: "another_meter" }
+            },
+            {
+                name: "timestamp",
+                evidence: { timestamp: new Date(syncTimestamp.getTime() + 1000) }
+            }
+        ];
+
+        for (const mismatchCase of mismatchCases) {
+            await assert.rejects(
+                () =>
+                    reconcileVerifiedAcceptedUsage(
+                        {
+                            verifiedWithStripe: true,
+                            usageRecordId: usageId,
+                            identifier: idempotencyKey,
+                            customerId: "cus_acme_12345",
+                            meterEventName: "tenantos_api_requests",
+                            quantity: 99,
+                            timestamp: syncTimestamp,
+                            ...mismatchCase.evidence
+                        },
+                        { masterConnection }
+                    ),
+                (err) => err.code === "EVIDENCE_PAYLOAD_MISMATCH",
+                `${mismatchCase.name} mismatch must be rejected`
+            );
+        }
+
         let reconciledWith = null;
         const reconciled = await reconcileVerifiedAcceptedUsage(
             {

@@ -936,6 +936,113 @@ describe("Stripe Service — Official SDK & Meter Event Submission", () => {
         assert.equal(typeof sdkTwo.retrieveSubscription, "function");
     });
 
+
+    it("27. lists customer subscriptions using the shared Stripe SDK", async () => {
+        const calls = [];
+        const expected = [{ id: "sub_acme_1", status: "active" }];
+
+        const client = createStripeClient({
+            env: baseStripeTestEnv,
+            stripeSdk: {
+                subscriptions: {
+                    list: async (params) => {
+                        calls.push(params);
+                        return { data: expected };
+                    }
+                }
+            }
+        });
+
+        const result = await client.listCustomerSubscriptions({
+            customerId: " cus_acme12345 ",
+            status: "all",
+            limit: 100
+        });
+
+        assert.deepEqual(result, expected);
+        assert.deepEqual(calls, [{
+            customer: "cus_acme12345",
+            status: "all",
+            limit: 100
+        }]);
+    });
+
+    it("28. rejects invalid customer IDs, statuses and limits before calling Stripe", async () => {
+        let sdkCalled = false;
+
+        const client = createStripeClient({
+            env: baseStripeTestEnv,
+            stripeSdk: {
+                subscriptions: {
+                    list: async () => {
+                        sdkCalled = true;
+                        return { data: [] };
+                    }
+                }
+            }
+        });
+
+        for (const customerId of [undefined, null, "", " ", "sub_invalid", "cus_"]) {
+            await assert.rejects(
+                () => client.listCustomerSubscriptions({ customerId }),
+                (err) => err.statusCode === 400 &&
+                    err.code === "BILLING_VALIDATION_ERROR"
+            );
+        }
+
+        for (const status of ["invalid", "", null]) {
+            await assert.rejects(
+                () => client.listCustomerSubscriptions({
+                    customerId: "cus_acme12345",
+                    status
+                }),
+                (err) => err.statusCode === 400 &&
+                    err.code === "BILLING_VALIDATION_ERROR"
+            );
+        }
+
+        for (const limit of [0, -1, 101, 1.5, "10", null]) {
+            await assert.rejects(
+                () => client.listCustomerSubscriptions({
+                    customerId: "cus_acme12345",
+                    limit
+                }),
+                (err) => err.statusCode === 400 &&
+                    err.code === "BILLING_VALIDATION_ERROR"
+            );
+        }
+
+        assert.equal(sdkCalled, false);
+    });
+
+    it("29. safely maps Stripe errors when listing customer subscriptions", async () => {
+        const sensitive = "internal_stripe_error_detail";
+
+        const client = createStripeClient({
+            env: baseStripeTestEnv,
+            stripeSdk: {
+                subscriptions: {
+                    list: async () => {
+                        throw new Stripe.errors.StripeAPIError({
+                            message: sensitive,
+                            statusCode: 500
+                        });
+                    }
+                }
+            }
+        });
+
+        await assert.rejects(
+            () => client.listCustomerSubscriptions({
+                customerId: "cus_acme12345"
+            }),
+            (err) =>
+                err.statusCode === 503 &&
+                err.code === "BILLING_STRIPE_UNAVAILABLE" &&
+                !err.message.includes(sensitive)
+        );
+    });
+
     it("verifies a valid Stripe webhook signature", () => {
         const secret = "whsec_test_webhook_secret";
         const rawBody = Buffer.from(JSON.stringify({

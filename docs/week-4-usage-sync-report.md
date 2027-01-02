@@ -88,16 +88,8 @@ separate from the mocked Stripe worker integration.
 - Graceful shutdown completed successfully.
 - Port 5002 confirmed free after shutdown.
 
-Worker-enabled scheduler startup and graceful shutdown
-were subsequently verified, as documented in Sections 10.6
-and 10.8. These checks do not establish a successful
-worker-to-Stripe usage submission.
-
 ## 7. Pending Verification
 
-- Successful scheduled worker execution that claims eligible
-  usage and submits a meter event through the real Stripe API.
-- Full end-to-end worker-to-Stripe verification.
 - Independent verification of uncertain outcomes remains an
   operator-evidence workflow: the installed Stripe Node SDK
   23.4.0 exposes meter-event creation and aggregate summaries,
@@ -106,11 +98,67 @@ worker-to-Stripe usage submission.
   to require explicitly verified evidence; it must not infer
   acceptance or automatically retry uncertain submissions.
 
+### 7.1 Pending Usage Record Investigation — 2 January 2027
+
+A read-only inspection of two existing master-database usage
+records was completed. Neither record was modified, claimed,
+submitted to Stripe, or reconciled during this investigation.
+
+**Record 1 — Checkout E2E**
+- Usage record: `6b37abde3a3a2e44a8bf0382`
+- Tenant: `tenant_checkout_e2e`
+- Quantity: 1 `api_requests` unit
+- Status: `pending`
+- Attempts: 0
+- Audit logs: none
+- Stripe customer mapping exists.
+- Subscription status: `none`.
+
+The record does not meet the worker's billing claim
+prerequisite because its subscription is neither active
+nor trialing. No Stripe submission was attempted.
+
+**Record 2 — Acme**
+- Usage record: `6b37b76d3a3a2e44a8bf0497`
+- Tenant: `tenant_acme`
+- Quantity: 5 `api_requests` units
+- Status: `pending`
+- Stripe customer mapping exists.
+- Subscription status: `active`.
+- Audit logs: none.
+
+The billing mapping satisfied the subscription-status
+prerequisite. On 2 January 2027, this record was processed
+using a targeted one-shot worker run against the real
+central Stripe Test-mode service.
+
+- Eligible: 1
+- Claimed: 1
+- Synced: 1
+- Attempts: 1
+- Stripe event/idempotency identifier:
+  `usage_6b37b76d3a3a2e44a8bf0497_v1`
+- Persisted status: `synced`
+- Success audit logs: 1
+- Uncertain, permanent and finalization failures: 0
+
+The persisted MongoDB state confirms successful
+finalization. No other usage record was selected.
+
+**Disposition**
+
+The Acme record is complete and synced. The Checkout E2E
+record remains pending because its subscription status is
+`none`, which does not satisfy the worker's active/trialing
+billing prerequisite. No subscription was created and no
+Stripe submission was attempted for that record.
+
 ## 8. Safety
 
 - Worker is disabled by default.
-- Existing unconfigured tenant usage records were not
-  submitted or modified during the direct Stripe smoke test.
+- Existing usage records outside the isolated Stripe
+  verification fixtures were not submitted or modified
+  during the direct Stripe smoke test.
 - Uncertain outcomes are not blindly resubmitted.
 - Stripe credentials are stored in local environment
   configuration and are not included in this report.
@@ -123,11 +171,11 @@ isolated worker integration and direct Stripe
 Test-mode submission verification are complete.
 
 Worker-enabled scheduler startup, graceful shutdown and
-automatic scheduled tick execution have been verified.
-A successful scheduled worker-to-Stripe usage submission
-remains pending. Globex subscription webhook-to-TenantBilling
+a successful recurring scheduled worker-to-Stripe Test-mode
+submission have been verified in Section 10.17. Globex
+subscription webhook-to-TenantBilling
 synchronization was subsequently completed and is documented
-in Section 10.13. Individual meter-event retrieval is not exposed
+in Section 10.14. Individual meter-event retrieval is not exposed
 by the installed Stripe Node SDK 23.4.0 surface; uncertain
 outcomes continue to use independently verified operator evidence.
 
@@ -191,13 +239,17 @@ the recurring background scheduler is enabled.
 
 - Acme had an active Stripe test subscription and a
   persisted customer mapping during usage synchronization.
-- At the time of this earlier readiness check, Globex had a
+- At the time of the earlier readiness check, Globex had a
   persisted customer mapping but no synchronized subscription mapping.
-- Three Globex usage records, quantity 6, remained pending at that time.
 - The subscription mapping was subsequently synchronized through
-  the real Stripe webhook flow, as documented in Section 10.13.
-- Globex usage meter submission remains pending and must only proceed
-  after billing prerequisites are verified.
+  the real Stripe webhook flow, as documented in Section 10.14.
+- On 1 January 2027, a one-shot worker execution submitted 6
+  `api_requests` units to Stripe Test mode successfully.
+- A subsequent read-only query against `tenantos_master` confirmed
+  one Globex usage record in `synced` state, quantity 6, attempt count 1,
+  with Stripe event ID and idempotency key persisted.
+- Two other Globex usage records remain pending, with a combined
+  quantity of 5. No failed Globex usage records were found.
 
 ### 10.6 Remaining Work
 
@@ -209,10 +261,14 @@ the recurring background scheduler is enabled.
 - That tick processed one eligible candidate but claimed
   zero records and skipped one claim; no Stripe usage
   submission occurred during this scheduler verification.
-- At the time of this 31 December verification, Globex's Stripe
+- At the time of the 31 December verification, Globex's Stripe
   subscription had not yet been synchronized into TenantBilling.
   This historical blocker was resolved by the webhook verification
-  documented in Section 10.13. Globex usage submission remains pending.
+  documented in Section 10.14.
+- A subsequent one-shot real Stripe Test-mode submission synchronized
+  6 Globex `api_requests` units. At that 1 January snapshot,
+  the remaining 5 units were pending. This is historical status;
+  see Section 10.16 for the latest persisted database verification.
 - The isolated MongoDB reconciliation test is recorded
   separately from the automated unit-test coverage.
 
@@ -225,13 +281,18 @@ and manual Acme usage synchronization have been
 successfully verified.
 
 Worker scheduler startup, graceful shutdown and one
-automatic scheduled tick are verified. The observed tick
-did not submit usage to Stripe. Globex subscription webhook
-synchronization was subsequently verified successfully and
-the TenantBilling record now contains the active subscription
-mapping. Globex usage meter submission and successful scheduled
-worker-to-Stripe submission remain pending. See Section 10.13
-for the completed Globex webhook verification.
+automatic scheduled tick were verified in the earlier
+runtime checks. The earlier tick did not submit usage to
+Stripe; that gap was subsequently closed by the successful
+recurring E2E in Section 10.17. Globex subscription webhook
+synchronization was subsequently verified successfully, and
+the TenantBilling record contains the active subscription mapping.
+A separate one-shot worker execution successfully submitted
+6 Globex usage units to Stripe Test mode. At the 1 January
+snapshot, the remaining 5 units were pending. Section 10.16
+supersedes that usage-state snapshot. The recurring
+scheduled worker-to-Stripe submission was subsequently
+verified in Section 10.17.
 
 
 ### 10.8 Worker Scheduler Runtime Verification — 31 December 2026
@@ -277,11 +338,11 @@ to execute, the worker status was inspected.
 - Finalization failures: 0.
 - Worker stopped cleanly and MongoDB disconnected.
 
-The later Globex billing verification confirms that a
-TenantBilling record and Stripe customer mapping exist,
-but the subscription mapping remains unsynchronized.
-The scheduler tick therefore did not result in a Stripe
-meter submission.
+At the time of this scheduler verification, the Globex
+subscription mapping had not yet been synchronized into
+TenantBilling. The scheduler tick therefore did not result
+in a Stripe meter submission. The mapping was subsequently
+synchronized through the webhook flow documented in Section 10.14.
 This verifies automatic scheduler execution, not a
 successful recurring Stripe usage submission.
 
@@ -307,17 +368,25 @@ failed events with `MAPPING_CONFLICT`. The stored event records do
 not include customer or tenant identifiers, so those outcomes
 cannot independently be attributed to Globex.
 
-The Globex subscription webhook-to-TenantBilling synchronization
-therefore remains pending. No manual database mutation or usage
-submission was performed during this verification.
+At the time of this read-only verification, the Globex subscription
+webhook-to-TenantBilling synchronization remained pending. It was
+subsequently completed through the event resend documented in
+Section 10.14. No manual database mutation or usage submission was
+performed during this earlier verification.
 
 The Stripe CLI listener was started locally, but a new signing
-secret was exposed during troubleshooting. That secret must be
-rotated before further webhook forwarding. No successful Globex
-webhook delivery through the local listener has been confirmed.
+secret was exposed during troubleshooting. The exposed secret was subsequently rotated and the replacement
+signing secret was configured locally. Post-rotation validation was
+subsequently verified: the replacement secret matched the local
+configuration, and a signed webhook request was claimed and persisted
+after signature verification. Its synthetic Stripe CLI customer had
+no TenantBilling mapping, so processing correctly stopped with
+MAPPING_CONFLICT. This confirms signature acceptance, not successful
+business processing for that synthetic customer.
 
-Globex usage meter submission and successful scheduled Stripe
-usage submission remain pending.
+The separate one-shot Globex usage meter submission is verified in
+Section 10.15. Successful recurring scheduled Stripe usage submission
+remains pending.
 
 
 ### 10.11 Uncertain Outcome Reconciliation Safety Verification — 1 January 2027
@@ -349,6 +418,44 @@ supported individual-event lookup capability or another
 independently verifiable Stripe evidence source.
 
 
+#### Operator Runbook — Uncertain Usage Acceptance Evidence
+
+Before attempting reconciliation of an uncertain usage record:
+
+1. Identify the exact `TenantUsage` record in the master database.
+   Record its `_id`, tenant, metric, sync status and original failure
+   history. Do not edit the record or reset its status.
+2. Read the frozen submission fields from that record:
+   `idempotencyKey`, `syncCustomerId`, `syncMeterEventName`,
+   `quantity` and `syncTimestamp`.
+3. Establish whether Stripe accepted that exact individual event
+   using an independent, event-level evidence source. Record the
+   Stripe account/mode and the evidence source used. An aggregate
+   meter summary, a matching total, a successful unrelated event,
+   or an assumption based on a timeout is not sufficient.
+4. Compare the independently verified event against all five frozen
+   fields. The identifier, customer, meter name and quantity must
+   match exactly; compare the timestamp at Unix-second precision.
+5. If any field is missing, ambiguous or mismatched, stop. Leave the
+   record uncertain and preserve its failure history. Do not retry or
+   reconstruct the submission payload to resolve uncertainty.
+6. Only after independent acceptance is established and all five
+   fields match may the reconciliation helper be called with
+   `verifiedWithStripe: true` and the exact evidence values.
+   This flag represents an evidence-backed assertion; setting it
+   does not itself verify Stripe acceptance.
+7. Confirm the reconciliation result and persisted state. A successful
+   reconciliation must mark the existing record synced and preserve
+   the original uncertain failure history. A not-found result or
+   validation error must not be treated as successful reconciliation.
+
+**Current limitation:** the audited Stripe Node SDK 23.4.0 surface
+does not provide individual meter-event retrieval. If no other
+independently verifiable event-level evidence source is available,
+the operator must stop and leave the record uncertain. Do not use
+aggregate summaries as a substitute or perform a blind resubmission.
+
+
 ### 10.12 Consolidated Verification — 1 January 2027
 
 The final consolidated verification command completed successfully.
@@ -364,17 +471,12 @@ The live MongoDB worker integration test used mocked Stripe
 submission. The reconciliation test used simulated verified
 acceptance evidence. These tests establish database lifecycle,
 claim protection, finalization and reconciliation safety; they
-do not establish a real scheduled worker-to-Stripe submission.
+do not independently establish a real scheduled worker-to-Stripe
+submission. That external verification was subsequently completed
+and is documented in Section 10.17.
 
-The automated test, lint and build results are green. The
-following external verification items remain open:
-
-- Successful scheduled worker submission through the real
-  Stripe API.
-- Globex usage meter submission after its subscription mapping
-  is verified and synchronized.
-- Rotation of the exposed Stripe CLI webhook signing secret
-  before any further local webhook forwarding.
+The separate one-shot Globex usage submission is verified
+in Section 10.15.
 
 ### 10.13 Consolidated Verification Results — 1 January 2027
 
@@ -397,13 +499,13 @@ usage synchronization lifecycle, reconciliation using simulated
 verified evidence, webhook persistence and worker integration
 with mocked Stripe submission. It did not establish a successful
 scheduled worker-to-real-Stripe submission. Globex webhook
-synchronization was subsequently verified successfully in Section 10.13.
+synchronization was subsequently verified successfully in Section 10.14.
 
 All test suites reported zero failures. These results verify the
 automated test and build state at the time of this run; they do
 not replace the outstanding Stripe end-to-end checks.
 
-## 10.13 — Globex Subscription Webhook E2E Verification (1 Jan 2027)
+## 10.14 — Globex Subscription Webhook E2E Verification (1 Jan 2027)
 
 Status: PASS
 
@@ -436,13 +538,243 @@ No manual database mutation was performed.
 The earlier pending Globex subscription webhook synchronization item is
 now complete.
 
-Still pending:
-- Successful scheduled worker submission of eligible usage through
-  the real Stripe API.
-- End-to-end confirmation of worker-to-Stripe meter event submission.
-- Globex usage meter submission after subscription mapping.
+The separate one-shot Globex usage submission is documented
+in Section 10.15. The successful recurring scheduled
+worker-to-Stripe E2E is documented in Section 10.17.
 
 Consolidated automated test result remains 413/413:
 - Backend: 335/335
 - Live billing/database: 55/55
 - Frontend: 23/23
+
+## 10.15 — Globex One-Shot Usage Meter Submission Verification (1 Jan 2027)
+
+Status: PASS
+
+A one-shot worker execution previously submitted Globex usage to Stripe
+Test mode. The Stripe Test-mode meter verification showed 6
+`api_requests` units.
+
+A subsequent read-only query against `tenantos_master` independently
+confirmed the persisted application state:
+
+- Tenant: `tenant_globex`
+- Metric: `api_requests`
+- Successfully synchronized records: 1
+- Successfully synchronized quantity: 6
+- Attempt count: 1
+- Sync status: `synced`
+- Stripe event ID: present
+- Idempotency key: present
+- `syncedAt`: `2027-01-01T09:58:07.855Z`
+- Successful UsageSyncLog record: present
+- TenantBilling subscription status: `active`
+- Stripe customer and subscription mappings: present
+
+At the time of this 1 January read-only snapshot, three Globex
+usage records contained 11 units: 6 synchronized, 5 pending across
+two records, and zero failed records. This historical snapshot is
+superseded by the 2 January verification in Section 10.16.
+
+This verifies a successful one-shot real Stripe Test-mode usage
+submission and its persisted synchronization record. The recurring
+scheduled worker-to-Stripe execution was verified subsequently
+and is documented in Section 10.17.
+
+## 10.16 — Globex Latest Usage State Verification (2 January 2027)
+
+Status: PASS
+
+A read-only query against `tenantos_master` on 2 January 2027
+verified the latest persisted Globex usage state.
+
+- Tenant: `tenant_globex`
+- Metric: `api_requests`
+- Total usage records: 3
+- Total quantity: 11 units
+- Successfully synchronized records: 3
+- Successfully synchronized quantity: 11 units
+- Pending records: 0
+- Pending quantity: 0
+- Failed records: 0
+
+All three records had `syncStatus: synced`, `attemptCount: 1`,
+and matching persisted Stripe event IDs and idempotency keys.
+Their leases were cleared (`leaseExpiresAt: null`).
+
+The active Globex TenantBilling mapping was also confirmed
+through a separate read-only query.
+
+This latest database snapshot supersedes the earlier 1 January
+snapshot in Section 10.15, which showed 6 synchronized units
+and 5 pending units. The two additional records were subsequently
+found synchronized.
+
+This verification confirms the persisted usage state. It does
+not independently establish whether the additional records were
+submitted by a recurring scheduler or a one-shot worker.
+
+Recurring scheduled worker-to-real-Stripe submission is
+subsequently verified in Section 10.17.
+
+
+## 10.17 — Recurring Scheduler to Real Stripe Test-mode E2E (2 January 2027)
+
+Status: PASS
+
+A controlled recurring scheduler E2E was executed against the
+master MongoDB database using the real centralized Stripe service
+and the configured Stripe Test-mode credentials.
+
+The test used an isolated usage-store wrapper so that the worker
+could only select and recover the designated fixture. Existing
+usage records and other pending queue entries were not selected.
+
+Fixture:
+- Tenant: `tenant_globex`
+- Metric: `api_requests`
+- Quantity: 1 unit
+- Usage window: `2027-01-01T00:00:00.000Z` to
+  `2027-01-02T00:00:00.000Z`
+- Usage record: `6b3909929f61af5c15c76636`
+- Worker interval: 5,000 ms
+- Stripe meter event name: `api_requests`
+
+The worker was started with `worker.start()`. The successful
+cycle was observed through the worker's scheduled-cycle
+`lastResult`; the test did not invoke `runNow()`.
+
+Scheduled-cycle result:
+- Eligible records: 1
+- Claimed records: 1
+- Successfully synchronized: 1
+- Uncertain outcomes: 0
+- Finalization failures: 0
+- Stopped early: false
+
+MongoDB persisted the usage record with:
+- `syncStatus: synced`
+- `attemptCount: 1`
+- Idempotency key: `usage_6b3909929f61af5c15c76636_v1`
+- Persisted Stripe event ID matching the idempotency key
+- `syncedAt: 2027-01-02T14:29:41.875Z`
+
+One successful audit log was persisted for the usage record,
+with quantity 1 and the matching idempotency key.
+
+This verifies a recurring timer-triggered worker cycle,
+real Stripe Test-mode meter submission, and successful
+MongoDB finalization. The worker was explicitly enabled
+for this isolated test; the application's default
+worker-disabled configuration was not changed.
+
+
+## 10.18 — Targeted Acme Pending Usage Completion (2 January 2027)
+
+**Status: PASS — real Stripe Test Mode**
+
+The previously pending Acme usage record
+`6b37b76d3a3a2e44a8bf0497` was processed using
+`worker.runNow({ usageRecordId })`. The worker's targeted
+filter restricted eligibility and expired-claim recovery
+to this exact record. Webhook recovery was disabled for
+the targeted run.
+
+Preflight confirmed:
+- Master database: `tenantos_master`, connected.
+- Tenant: `tenant_acme`.
+- Quantity: 5 `api_requests` units.
+- Billing customer mapping exists.
+- Subscription status: `active`.
+- Stripe secret key was in Test Mode.
+- Meter event name was configured.
+
+Worker result:
+- Eligible: 1
+- Claimed: 1
+- Synced: 1
+- Attempts: 1
+- Retried: 0
+- Permanent failures: 0
+- Uncertain outcomes: 0
+- Finalization failures: 0
+
+Persisted result:
+- `syncStatus`: `synced`
+- `stripeEventId`: `usage_6b37b76d3a3a2e44a8bf0497_v1`
+- `syncedAt`: `2027-01-02T14:49:05.877Z`
+- Success audit logs: 1
+
+The targeted run completed successfully. No other pending
+usage record was selected or submitted during this run.
+At the time of this verification, the Checkout E2E record
+was still pending. Its subsequent subscription activation
+and usage synchronization are documented in Sections 10.19
+and 10.20.
+
+
+## 10.19 — Checkout E2E Pro Subscription and Webhook Verification (2 January 2027)
+
+**Status: PASS — Stripe Test Mode**
+
+The Checkout E2E tenant completed the normal application
+Pro subscription Checkout flow using Stripe Test Mode.
+
+Stripe Checkout evidence:
+- Tenant: `tenant_checkout_e2e`
+- Customer: `cus_VuvtxG6cm6CScG`
+- Checkout session: `cs_test_a0CZ6elHaoJdhOJqEpBWj8XAF0yaN5MICxiZeYN0LXxWh2W3ug4AsJlDnd`
+- Checkout event: `evt_1UtUfeCT1j1wiYN35bxEHWB0`
+- Subscription: `sub_1UtUfcCT1j1wiYN3k2qoMzZV`
+- Stripe event mode: Test Mode (`livemode: false`)
+
+The `checkout.session.completed` event was resent to the
+local Stripe webhook endpoint through Stripe CLI. The
+forwarded webhook returned HTTP 200.
+
+MongoDB persisted the authoritative subscription mapping:
+- `stripeCustomerId`: `cus_VuvtxG6cm6CScG`
+- `stripeSubscriptionId`: `sub_1UtUfcCT1j1wiYN3k2qoMzZV`
+- `subscriptionStatus`: `active`
+- `stripePriceId`: `price_1UseFXCT1j1wiYN3QpP9qzKF`
+
+The TenantOS billing page subsequently displayed the Pro
+plan as active.
+
+## 10.20 — Checkout E2E Pending Usage Completion (2 January 2027)
+
+**Status: PASS — real Stripe Test Mode**
+
+After confirming the Checkout E2E subscription was active,
+the previously pending usage record was processed with a
+targeted one-shot worker invocation.
+
+Fixture:
+- Tenant: `tenant_checkout_e2e`
+- Metric: `api_requests`
+- Quantity: 1 unit
+- Usage window: `2027-01-01T00:00:00.000Z` to
+  `2027-01-02T00:00:00.000Z`
+- Usage record: `6b37abde3a3a2e44a8bf0382`
+
+Worker invocation:
+`worker.runNow({ usageRecordId: "6b37abde3a3a2e44a8bf0382" })`
+
+Worker result:
+- Eligible records: 1
+- Claimed records: 1
+- Successfully synchronized: 1
+- Uncertain outcomes: 0
+- Finalization failures: 0
+- Stopped early: false
+
+MongoDB persisted:
+- `syncStatus`: `synced`
+- `attemptCount`: 1
+- `stripeEventId`: `usage_6b37abde3a3a2e44a8bf0382_v1`
+- `syncedAt`: `2027-01-02T16:45:08.273Z`
+- `finalizedAt`: `2027-01-02T16:45:07.139Z`
+
+One successful audit log was persisted for this usage
+record. No other pending usage record was selected by
+this targeted run.

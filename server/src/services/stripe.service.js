@@ -911,6 +911,61 @@ function createStripeClient(options = {}) {
             return subscription;
         },
 
+        async listCustomerSubscriptions({ customerId, status = "all", limit = 100 } = {}) {
+            if (
+                typeof customerId !== "string" ||
+                !/^cus_[A-Za-z0-9]+$/.test(customerId.trim())
+            ) {
+                throw createStripeIntegrationError(
+                    400,
+                    "BILLING_VALIDATION_ERROR",
+                    "Valid Stripe customer ID is required"
+                );
+            }
+
+            const allowedStatuses = [
+                "all",
+                "active",
+                "canceled",
+                "incomplete",
+                "incomplete_expired",
+                "past_due",
+                "trialing",
+                "unpaid",
+                "paused"
+            ];
+
+            if (!allowedStatuses.includes(status)) {
+                throw createStripeIntegrationError(
+                    400,
+                    "BILLING_VALIDATION_ERROR",
+                    "Valid Stripe subscription status is required"
+                );
+            }
+
+            if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+                throw createStripeIntegrationError(
+                    400,
+                    "BILLING_VALIDATION_ERROR",
+                    "Stripe subscription limit must be an integer between 1 and 100"
+                );
+            }
+
+            const sdk = getSdk();
+
+            try {
+                const result = await sdk.subscriptions.list({
+                    customer: customerId.trim(),
+                    status,
+                    limit
+                });
+
+                return result.data;
+            } catch (error) {
+                throw mapStripeOperationError(error);
+            }
+        },
+
         async submitUsageMeterEvent({ customerId, quantity, timestamp, identifier }) {
             // Fail fast on missing secret/test-mode or missing STRIPE_METER_EVENT_NAME config
             // without guessing a default meter event name.
@@ -978,11 +1033,16 @@ async function retrieveSubscription(params, options = {}) {
     return createStripeClient(options).retrieveSubscription(params);
 }
 
+async function listCustomerSubscriptions(params, options = {}) {
+    return createStripeClient(options).listCustomerSubscriptions(params);
+}
+
 module.exports = {
     DEFAULT_STRIPE_API_VERSION,
     DEFAULT_STRIPE_MAX_NETWORK_RETRIES,
     createStripeClient,
     retrieveSubscription,
+    listCustomerSubscriptions,
     submitUsageMeterEvent,
     verifyStripeWebhookEvent,
     getStripeSecretKey,
